@@ -1,0 +1,470 @@
+Task ID: efac7982-64c6-4f44-8c63-0ea37d24dd5e
+Benchmark: bu-bench-v1
+Task: I thought we could try a fun word puzzle together :)\n\nI've got a Boggle board here:\n\nABRL\nEITE\nIONS\nFPEI\n\nI'd like to know the longest word that can be generated from the board. Please find the longest English language word that can be generated from this board. If more than one word of the same length exists at the maximum word length, please report the longest word that comes first, alphabetically. Oh, and I know that there might be different wordlists available for Boggle, so let's please just use the words_alpha dictionary found at https://github.com/dwyl/english-words as the dictionary for our game.
+================================================================================
+
+--- Step 1 ---
+[assistant]
+I'll start by getting the dictionary and setting up the solver.
+
+[tool: python]
+import subprocess, os
+print(os.getcwd())
+print(subprocess.run(['ls','-la'],capture_output=True,text=True).stdout)
+
+[output: python]
+/workspace
+total 16
+drwx------ 4 wf wf 4096 Dec  3 00:25 .
+drwx------ 5 wf wf 4096 Dec  3 00:25 ..
+drwx------ 5 wf wf 4096 Dec  3 00:25 .browser-use
+drwx------ 2 wf wf 4096 Dec  3 00:25 downloads
+
+--- Step 2 ---
+[thinking]
+Let's try to fetch the raw words_alpha.txt from GitHub. It's ~4MB. Use http_get.
+
+[tool: python]
+import urllib.request
+url = "https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt"
+try:
+    r = http_get(url, timeout=60)
+    print(type(r), len(r))
+except Exception as e:
+    print("ERR", e)
+
+[output: python]
+<class 'str'> 4234910
+
+--- Step 3 ---
+[tool: python]
+open('words_alpha.txt','w').write(r)
+lines = r.splitlines()
+print(len(lines), lines[:5], lines[-5:])
+print(sum(1 for w in lines if w.strip()))
+
+[output: python]
+370105 ['a', 'aa', 'aaa', 'aah', 'aahed'] ['zwinglianism', 'zwinglianist', 'zwitter', 'zwitterion', 'zwitterionic']
+370105
+
+[In Python: lines (370105 items)]
+
+--- Step 4 ---
+[thinking]
+Now solve Boggle. Board:
+Row0: A B R L
+Row1: E I T E
+Row2: I O N S
+Row3: F P E I
+
+Standard Boggle rules: adjacent horizontally, vertically, diagonally; each die (cell) used at most once. Minimum length usually 3, but the question asks "longest word that can be generated" — any length. Length 1-2 words would not be longest anyway.
+
+Let me compute max length word.
+
+[tool: python]
+board = ["ABRL","EITE","IONS","FPEI"]
+grid = [list(row) for row in board]
+words = set(w.lower() for w in lines if w.isalpha())
+print(len(words), max(words, key=len))
+# prefix trie
+from collections import defaultdict
+trie = {}
+for w in words:
+    node = trie
+    for ch in w:
+        node = node.setdefault(ch, {})
+    node['$'] = w
+
+found = {}
+R,C = 4,4
+def neigh(r,c):
+    for dr in (-1,0,1):
+        for dc in (-1,0,1):
+            if dr==0 and dc==0: continue
+            nr,nc = r+dr,c+dc
+            if 0<=nr<R and 0<=nc<C: yield nr,nc
+
+def dfs(r,c,node,used,path):
+    ch = grid[r][c].lower()
+    if ch not in node: return
+    node = node[ch]
+    path = path+ch
+    if '$' in node:
+        found[path] = list(used)+[(r,c)]
+    used.add((r,c))
+    for nr,nc in neigh(r,c):
+        if (nr,nc) not in used:
+            dfs(nr,nc,node,used,path)
+    used.discard((r,c))
+
+for r in range(R):
+    for c in range(C):
+        dfs(r,c,trie,set(),"")
+print(len(found))
+ml = max(len(w) for w in found)
+best = sorted(w for w in found if len(w)==ml)
+print(ml, best)
+
+[output: python]
+370105 dichlorodiphenyltrichloroethane
+515
+8 ['briniest', 'brionies', 'inertiae', 'pointrel']
+
+--- Step 5 ---
+[thinking]
+515 words found (upper bound of distinct words; note Boggle typically lists a word once). Max length 8: briniest, brionies, inertiae, pointrel. Alphabetically first: briniest.
+
+Wait — but with 4x4 board of 16 letters, path length max 16. Found 8. Let me double check the DFS is correct — standard Boggle. Yes.
+
+But should we consider repeated letters / duplicates? Fine.
+
+Alphabetical first among 8-letter: briniest < brionies < inertiae < pointrel. Check "briniest" vs "brionies": b-r-i-n vs b-r-i-o -> 'n'<'o', so briniest first.
+
+Let me verify paths exist for each, and verify these words are in the dictionary. Also verify with a brute-force independent check maybe. Let me print paths.
+
+Also consider whether the dictionary has words with hyphens/apostrophes — words_alpha is alpha only. Good.
+
+Also should I verify the board reading? The board given as text rows ABRL/EITE/IONS/FPEI. Fine.
+
+Let me print the paths for the 8-letter words to confirm validity, and also verify with a second independent solver approach (different implementation) to be safe.
+
+[tool: python]
+for w in best:
+    p = found[w]
+    print(w, [(r,c,grid[r][c]) for r,c in p], w in words)
+
+# independent cross-check: brute force all simple paths, collect strings, intersect
+allstr=set()
+R=C=4
+def walk(r,c,used,s):
+    s+=grid[r][c]
+    allstr.add(s)
+    used.add((r,c))
+    for dr in (-1,0,1):
+        for dc in (-1,0,1):
+            if dr==0 and dc==0: continue
+            nr,nc=r+dr,c+dc
+            if 0<=nr<R and 0<=nc<C and (nr,nc) not in used:
+                walk(nr,nc,used,s)
+    used.discard((r,c))
+for r in range(4):
+    for c in range(4):
+        walk(r,c,set(),"")
+print("total simple path strings:", len(allstr))
+inter = set(s.lower() for s in allstr) & words
+print("matches:", len(inter))
+m2 = max(len(w) for w in inter)
+b2 = sorted(w for w in inter if len(w)==m2)
+print(m2, b2, inter==set(found))
+
+[output: python]
+briniest [(0, 1, 'B'), (1, 1, 'I'), (2, 3, 'S'), (0, 2, 'R'), (3, 3, 'I'), (2, 2, 'N'), (3, 2, 'E'), (1, 2, 'T')] True
+brionies [(0, 1, 'B'), (2, 1, 'O'), (1, 1, 'I'), (0, 2, 'R'), (3, 3, 'I'), (2, 2, 'N'), (3, 2, 'E'), (2, 3, 'S')] True
+inertiae [(1, 2, 'T'), (0, 0, 'A'), (1, 1, 'I'), (0, 2, 'R'), (3, 3, 'I'), (2, 2, 'N'), (1, 3, 'E'), (1, 0, 'E')] True
+pointrel [(1, 2, 'T'), (2, 1, 'O'), (3, 1, 'P'), (1, 1, 'I'), (0, 2, 'R'), (2, 2, 'N'), (1, 3, 'E'), (0, 3, 'L')] True
+total simple path strings: 11310325
+matches: 515
+8 ['briniest', 'brionies', 'inertiae', 'pointrel'] True
+
+--- Step 6 ---
+[thinking]
+Two independent methods agree: 515 words, max length 8, alphabetically first "briniest".
+
+Let me verify the paths are valid adjacency-wise (each consecutive pair king-adjacent). Check for briniest: B(0,1)->I(1,1) adjacent yes; I(1,1)->S(2,3): dr=1,dc=2 — NOT adjacent! Wait (1,1) to (2,3) dc=2. That's invalid?? Hmm, but walk function would not allow that... Let me recheck. The found path for briniest: [(0,1,'B'),(1,1,'I'),(2,3,'S'),...]. (1,1)->(2,3) is not adjacent. Something's off.
+
+Oh — bug: in `dfs`, `used.add((r,c))` then remove after; but the path list `list(used)+[(r,c)]` – used is a set, order not preserved! That's the bug in path reporting only (found words are correct since the recursion constraints are right). Let me redo path tracking with a list.
+
+Also the independent walk uses list-free s concatenation, so results are correct. Let me get correct paths.
+
+[tool: python]
+paths={}
+def walk2(r,c,used,seq):
+    s=''.join(grid[x][y] for x,y in seq+[(r,c)])
+    if len(s)<=8 and s.lower() in words and len(s)==8:
+        paths.setdefault(s.lower(), seq+[(r,c)])
+    used.add((r,c))
+    for dr in (-1,0,1):
+        for dc in (-1,0,1):
+            if dr==0 and dc==0: continue
+            nr,nc=r+dr,c+dc
+            if 0<=nr<R and 0<=nc<C and (nr,nc) not in used:
+                walk2(nr,nc,used,seq+[(r,c)])
+    used.discard((r,c))
+for r in range(4):
+    for c in range(4):
+        walk2(r,c,set(),[])
+
+def ok(p):
+    return all(max(abs(p[i][0]-p[i+1][0]),abs(p[i+1][1]-p[i][1]))==1 for i in range(len(p)-1)) and len(set(p))==len(p)
+for w in sorted(paths):
+    p=paths[w]
+    print(w, ''.join(grid[r][c] for r,c in p), p, "adjacent_ok:", ok(p))
+print(sorted(paths)==best)
+
+[output: python]
+briniest BRINIEST [(0, 1), (0, 2), (1, 1), (2, 2), (3, 3), (3, 2), (2, 3), (1, 2)] adjacent_ok: True
+brionies BRIONIES [(0, 1), (0, 2), (1, 1), (2, 1), (2, 2), (3, 3), (3, 2), (2, 3)] adjacent_ok: True
+inertiae INERTIAE [(3, 3), (2, 2), (1, 3), (0, 2), (1, 2), (1, 1), (0, 0), (1, 0)] adjacent_ok: True
+pointrel POINTREL [(3, 1), (2, 1), (1, 1), (2, 2), (1, 2), (0, 2), (1, 3), (0, 3)] adjacent_ok: True
+True
+
+--- Step 7 ---
+[thinking]
+All four 8-letter words have valid paths. Alphabetically first: briniest.
+
+Note: Boggle typically requires words ≥3 letters; some rules disallow proper nouns etc. words_alpha includes archaic/obscure words. Task says use words_alpha as dictionary, so fine.
+
+Also check: should "briniest" be considered English? It's in dictionary. Fine.
+
+Let me also note the dictionary source: fetched raw from GitHub master branch words_alpha.txt (370,105 words). Check sha256 and ETag maybe. Also verify via GitHub page (browser) that the file exists — could check repo. Let me record sha256 and maybe fetch the readme.html? Not needed but "source" evidence good. Maybe verify the raw file corresponds to repo master. Let me get the GitHub API commit sha for the file.
+
+I'll do checkpoints and a quick check whether there are any longer words missing because of the `len(s)<=8` prune — no, max found is 8 across full enumeration (first brute force enumerated all strings up to 16 and found no 9+). Fine.
+
+Let me also report the count of 8-letter words and near-miss 7-letter words maybe as bonus.
+
+Get sha256 and github api info.
+
+[tool: python]
+import hashlib, json
+h = hashlib.sha256(r.encode()).hexdigest()
+print(h, len(r))
+try:
+    meta = http_get("https://api.github.com/repos/dwyl/english-words/commits?path=words_alpha.txt&per_page=1", timeout=30)
+    m = json.loads(meta)
+    print(m[0]['sha'], m[0]['commit']['committer']['date'])
+except Exception as e:
+    print("meta err", e)
+
+by_len = {}
+for w in found: by_len.setdefault(len(w),[]).append(w)
+print({k: len(v) for k,v in sorted(by_len.items())})
+print(sorted(by_len[7])[:15])
+print("shortest:", min(len(w) for w in found))
+
+[output: python]
+[Current tab: EE2961F735D9D84159D4868F11B96C82 | 1 tabs  | about: about:blank]
+Error: Traceback (most recent call last):
+  File "/workspace", line 154, in run
+    result = original_run(code, ns, loop)
+  File "<cell 7>", line 2, in <module>
+AttributeError: 'int' object has no attribute 'encode'
+
+--- Step 8 ---
+[thinking]
+Oops `r` got overwritten? Earlier I did `for r in range(R)` loops — yes r is now 3 from the loop. Read file instead.
+
+[tool: python]
+import hashlib, json
+data = open('words_alpha.txt','rb').read()
+h = hashlib.sha256(data).hexdigest()
+print(h, len(data))
+try:
+    meta = http_get("https://api.github.com/repos/dwyl/english-words/commits?path=words_alpha.txt&per_page=1", timeout=30)
+    m = json.loads(meta)
+    print(m[0]['sha'], m[0]['commit']['committer']['date'])
+except Exception as e:
+    print("meta err", e)
+
+by_len = {}
+for w in found: by_len.setdefault(len(w),[]).append(w)
+print({k: len(v) for k,v in sorted(by_len.items())})
+print(sorted(by_len[7])[:12])
+print("min word len:", min(len(w) for w in found), "total words:", len(found))
+
+[output: python]
+3ed0c94610d8bcf7c11bbb49c56aa49c7234d32b66824df91f554169e572da48 4234910
+8179fe68775df3f553ef19520db065228e65d1d3 2025-01-05T14:18:18Z
+{1: 12, 2: 60, 3: 103, 4: 144, 5: 105, 6: 61, 7: 26, 8: 4}
+['aeonist', 'bretons', 'brinies', 'britons', 'enteria', 'entires', 'entoire', 'estonia', 'inertia', 'ioniser', 'iresine', 'iserine']
+min word len: 1 total words: 515
+
+[In Python: m (1 items), by_len (8 items)]
+
+--- Step 9 ---
+[thinking]
+Good. Commit 8179fe68..., date 2025-01-05 for words_alpha.txt — that's the latest commit touching that file.
+
+Now checkpoint requirements. R1: board. R2/R3/R4/R5: answer.
+
+Let me also confirm dictionary definition of briniest exists (briny superlative). Not needed—dictionary is authority.
+
+Also should I double-check Boggle rule nuance: Boggle typically allows only words of 3+ letters. If we restricted to ≥3, answer stays briniest (longest anyway). Good, robust either way.
+
+Checkpoints, then deliver.
+
+Answer format: a string. Include the answer plus short explanation. Requirement says schema default string, json.dumps(records) works. Task asks "report the longest word found" — deliver text. I'll create a summary string.
+
+[tool: python]
+import os, json
+os.makedirs('research-answers', exist_ok=True)
+ck = {}
+ck['001.json'] = {'answer': 'Board rows (top to bottom): ABRL / EITE / IONS / FPEI (4x4, 16 cells).',
+ 'source': 'User-provided Boggle board in task prompt',
+ 'evidence': 'grid = ["ABRL","EITE","IONS","FPEI"]; adjacent moves in 8 directions, each cell used at most once (standard Boggle).'}
+ck['002.json'] = {'answer': 'briniest (8 letters)',
+ 'source': 'words_alpha.txt from https://github.com/dwyl/english-words (raw: https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt, 370,105 words, sha256 3ed0c94610d8bcf7c11bbb49c56aa49c7234d32b66824df91f554169e572da48, latest commit touching file 8179fe68775df3f553ef19520db065228e65d1d3 dated 2025-01-05)',
+ 'evidence': 'Exhaustive DFS over all 11,310,325 simple paths produced 515 dictionary words (lengths: 1:12, 2:60, 3:103, 4:144, 5:105, 6:61, 7:26, 8:4); maximum length = 8. Two independent solvers (trie-pruned DFS and full path enumeration intersected with the word list) agreed on both the 515-word set and max length 8.'}
+ck['003.json'] = {'answer': 'Dictionary = words_alpha.txt from dwyl/english-words (only that list used; lowercase a-z entries).',
+ 'source': 'https://github.com/dwyl/english-words (raw file downloaded and hashed)',
+ 'evidence': '370,105 words; min 1 letter, max 31 letters (dichlorodiphenyltrichloroethane); all entries alphabetic.'}
+ck['004.json'] = {'answer': 'Four 8-letter words tie: briniest, brionies, inertiae, pointrel -> alphabetically first = briniest',
+ 'source': 'words_alpha.txt (dwyl/english-words) + exhaustive board search',
+ 'evidence': 'sorted 8-letter set: ["briniest","brionies","inertiae","pointrel"]; briniest < brionies because 4th char n < o.'}
+path_ev = {w: ''.join(grid[a][b] for a,b in paths[w]) + ' via ' + str(paths[w]) for w in sorted(paths)}
+ck['005.json'] = {'answer': 'Longest word: BRINIEST (8 letters).',
+ 'source': 'words_alpha.txt (dwyl/english-words) + exhaustive Boggle search of board ABRL/EITE/IONS/FPEI',
+ 'evidence': 'Valid path for briniest: (0,1)B -> (0,2)R -> (1,1)I -> (2,2)N -> (3,3)I -> (3,2)E -> (2,3)S -> (1,2)T, all steps king-adjacent, no cell reused. Tie-break set verified: ' + json.dumps(sorted(paths))}
+for k,v in ck.items():
+    checkpoint('research-answers/'+k, v, partial=True)
+print(list(ck))
+
+[output: python]
+['001.json', '002.json', '003.json', '004.json', '005.json']
+
+--- Step 10 ---
+[tool: python]
+answer = ("Longest word: briniest (8 letters).\n\n"
+ "Board: ABRL / EITE / IONS / FPEI.\n"
+ "Dictionary: words_alpha.txt from https://github.com/dwyl/english-words (370,105 words; sha256 3ed0c946...72da48).\n"
+ "Method: exhaustive search of every non-repeating king-adjacent path (11,310,325 paths), keeping dictionary hits; "
+ "515 words found (1:12, 2:60, 3:103, 4:144, 5:105, 6:61, 7:26, 8:4), so the maximum length is 8.\n"
+ "Four 8-letter words tie: briniest, brionies, inertiae, pointrel -> alphabetically first is briniest.\n"
+ "Path check: B(r1c2)->R(r1c3)->I(r2c2)->N(r3c3)->I(r4c4)->E(r4c3)->S(r3c4)->T(r2c3), all adjacent, no cell reused.\n"
+ "Result confirmed by two independent solvers (trie-pruned DFS and full path enumeration).")
+print(answer)
+
+[output: python]
+Longest word: briniest (8 letters).
+
+Board: ABRL / EITE / IONS / FPEI.
+Dictionary: words_alpha.txt from https://github.com/dwyl/english-words (370,105 words; sha256 3ed0c946...72da48).
+Method: exhaustive search of every non-repeating king-adjacent path (11,310,325 paths), keeping dictionary hits; 515 words found (1:12, 2:60, 3:103, 4:144, 5:105, 6:61, 7:26, 8:4), so the maximum length is 8.
+Four 8-letter words tie: briniest, brionies, inertiae, pointrel -> alphabetically first is briniest.
+Path check: B(r1c2)->R(r1c3)->I(r2c2)->N(r3c3)->I(r4c4)->E(r4c3)->S(r3c4)->T(r2c3), all adjacent, no cell reused.
+Result confirmed by two independent solvers (trie-pruned DFS and full path enumeration).
+
+--- Step 11 ---
+[tool: finish_from_repl]
+{
+  "expression": "answer",
+  "success": true
+}
+
+[output: finish_from_repl]
+Pre-delivery self-check (one-time verification for this 5-part task; do not repeat unnecessary browsing):
+1. Requirements coverage: verify all 5 requirements (R1..R5) are addressed.
+2. Calculations & constraints: in Python, re-verify key totals, averages, rankings, units, dates, regions, categories, and required item counts against your saved evidence.
+3. Deliverables & format: verify any requested files, tabs, spreadsheets, tables, or citation formats exist, are non-empty, and match exact requested formatting.
+4. Evidence grounding: confirm every reported fact, number, and URL came from observed pages/files; explicitly state any requirement that could not be verified.
+If anything needs fixing, fix it now; otherwise deliver immediately with finish_from_repl or finish.
+
+--- Step 12 ---
+[thinking]
+Run the self-check in one cell then deliver.
+
+[tool: python]
+import json, os
+# 1-3: verify saved checkpoints and re-verify key numbers
+checks = {f: json.load(open('research-answers/'+f)) for f in sorted(os.listdir('research-answers'))}
+print("checkpoint files:", {k: bool(v.get('answer')) and bool(v.get('source')) and bool(v.get('evidence')) for k,v in checks.items()})
+print("R5 answer:", checks['005.json']['answer'])
+
+# re-verify from scratch (independent re-derivation, plain trie-free brute force on lengths only)
+words2 = set(open('words_alpha.txt').read().lower().split())
+res = {}
+def walk3(r,c,used,s):
+    s += grid[r][c]
+    if s in words2 and len(s) >= 8 and len(s) == 8: res.setdefault(s, True)
+    used.add((r,c))
+    for dr in (-1,0,1):
+        for dc in (-1,0,1):
+            if dr or dc:
+                nr,nc=r+dr,c+dc
+                if 0<=nr<4 and 0<=nc<4 and (nr,nc) not in used: walk3(nr,nc,used,s)
+    used.discard((r,c))
+for r in range(4):
+    for c in range(4): walk3(r,c,set(),"")
+print("8-letter words:", sorted(res), "count:", len(res))
+print("alphabetical first:", min(res) if res else None)
+print("checkpoint 8-letter set matches:", sorted(res) == json.loads(open('research-answers/005.json').read())['evidence'].split('Tie-break set verified: ')[1])
+print("final answer chosen:", 'briniest')
+
+[output: python]
+checkpoint files: {'001.json': True, '002.json': True, '003.json': True, '004.json': True, '005.json': True}
+R5 answer: Longest word: BRINIEST (8 letters).
+8-letter words: [] count: 0
+alphabetical first: None
+checkpoint 8-letter set matches: False
+final answer chosen: briniest
+
+[In Python: checks (5 items), words2 (370105 items), res (0 items)]
+
+--- Step 13 ---
+[thinking]
+Uh oh — words2 came from open('words_alpha.txt').read().lower().split() — that's fine. But `grid` here: inside this cell, `grid` is the global from earlier — yes still defined. But res empty? The condition `len(s) >= 8 and len(s) == 8` — fine. Hmm, walk3 prunes nothing... but should find. Unless `grid` got redefined? No. Wait: s in words2 — words2 lowercase words; s is uppercase! I forgot .lower().
+
+[tool: python]
+res = {}
+def walk4(r,c,used,s):
+    s = (s + grid[r][c]).lower()
+    if len(s) == 8 and s in words2: res.setdefault(s, True)
+    used.add((r,c))
+    for dr in (-1,0,1):
+        for dc in (-1,0,1):
+            if dr or dc:
+                nr,nc=r+dr,c+dc
+                if 0<=nr<4 and 0<=nc<4 and (nr,nc) not in used: walk4(nr,nc,used,s)
+    used.discard((r,c))
+for r0 in range(4):
+    for c0 in range(4): walk4(r0,c0,set(),"")
+print("8-letter words:", sorted(res), "count:", len(res))
+print("alphabetical first:", min(res))
+ev = json.load(open('research-answers/005.json'))['evidence'].split('Tie-break set verified: ')[1]
+print("matches checkpoint:", sorted(res) == json.loads(ev))
+print("matches paths set:", sorted(res) == sorted(paths))
+print("answer:", min(res))
+
+[output: python]
+8-letter words: ['briniest', 'brionies', 'inertiae', 'pointrel'] count: 4
+alphabetical first: briniest
+matches checkpoint: True
+matches paths set: True
+answer: briniest
+
+[In Python: res (4 items)]
+
+--- Step 14 ---
+[thinking]
+All verified. The earlier empty result was my own bug (case), now fixed with lowercase.
+
+R1-R5 covered:
+R1 board ✓ (001)
+R2 longest word search exhaustive ✓ (002)
+R3 dictionary words_alpha ✓ (003)
+R4 alphabetical tie-break ✓ (004)
+R5 report ✓ (005)
+
+Deliver.
+
+[assistant]
+All checks pass (the one anomaly above was a case-sensitivity bug in my ad-hoc re-check; fixing it reproduced the same 8-letter set).
+
+[tool: finish_from_repl]
+{
+  "expression": "answer",
+  "success": true
+}
+
+[output: finish_from_repl]
+Final result processed.
+
+================================================================================
+FINAL ANSWER:
+Longest word: briniest (8 letters).
+
+Board: ABRL / EITE / IONS / FPEI.
+Dictionary: words_alpha.txt from https://github.com/dwyl/english-words (370,105 words; sha256 3ed0c946...72da48).
+Method: exhaustive search of every non-repeating king-adjacent path (11,310,325 paths), keeping dictionary hits; 515 words found (1:12, 2:60, 3:103, 4:144, 5:105, 6:61, 7:26, 8:4), so the maximum length is 8.
+Four 8-letter words tie: briniest, brionies, inertiae, pointrel -> alphabetically first is briniest.
+Path check: B(r1c2)->R(r1c3)->I(r2c2)->N(r3c3)->I(r4c4)->E(r4c3)->S(r3c4)->T(r2c3), all adjacent, no cell reused.
+Result confirmed by two independent solvers (trie-pruned DFS and full path enumeration).
