@@ -1,0 +1,919 @@
+Task ID: f6e6d6f9-62db-49e6-a9b5-38df9a8d71f1
+Benchmark: bu-bench-v1
+Task: Find 10 papers related to web agents published on arXiv between January 2023 and September 2024 (based on the submission time of the first version). For each paper, provide the paper name, a link to the pdf, the name and the affiliation of the first author and submission time of the first version on arXiv.
+================================================================================
+
+--- Step 1 ---
+[assistant]
+I'll start by searching arXiv for web agent papers in the target window.
+
+[tool: python]
+import json, urllib.parse
+q = 'http://export.arxiv.org/api/query?search_query=all:%22web%20agents%22&start=0&max_results=50&sortBy=submittedDate&sortOrder=ascending'
+r = http_get(q)
+print(r[:2000])
+
+[output: python]
+[Current tab: 20AC65A84CE9F85BE16F3ED336144153 | 1 tabs  | about: about:blank]
+Error: Traceback (most recent call last):
+  File "/workspace", line 438, in create_connection
+    raise err
+TimeoutError: timed out connecting to export.arxiv.org:80 after trying 4 of 4 address(es) within 10.0s
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/workspace", line 154, in run
+    result = original_run(code, ns, loop)
+  File "<cell 1>", line 3, in <module>
+  File "/workspace", line 499, in http_get
+    return original(url, headers=headers, timeout=timeout)
+urllib.error.URLError: <urlopen error timed out connecting to export.arxiv.org:80 after trying 4 of 4 address(es) within 10.0s>
+
+--- Step 2 ---
+[thinking]
+http_get is blocked/timed out. Try https, or use search().
+
+[tool: python]
+for u in ['https://export.arxiv.org/api/query?search_query=all:%22web+agents%22&start=0&max_results=20&sortBy=submittedDate&sortOrder=ascending',
+          'https://arxiv.org/abs/2304.05332']:
+    try:
+        t = http_get(u, timeout=20)
+        print(u, 'OK', len(t))
+        print(t[:500])
+    except Exception as e:
+        print(u, 'ERR', e)
+
+[output: python]
+https://export.arxiv.org/api/query?search_query=all:%22web+agents%22&start=0&max_results=20&sortBy=submittedDate&sortOrder=ascending OK 53469
+<?xml version='1.0' encoding='UTF-8'?>
+<feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns="http://www.w3.org/2005/Atom">
+  <id>https://arxiv.org/api/chtiTFAieWZuQKTZsvXLR6GoOU8</id>
+  <title>arXiv Query: search_query=all:"web agents"&amp;id_list=&amp;start=0&amp;max_results=20</title>
+  <updated>2026-12-02T16:41:23Z</updated>
+  <link href="https://arxiv.org/api/query?search_query=all:%22web+agents%22&amp;start=0&amp;max_results=20&amp;
+https://arxiv.org/abs/2304.05332 OK 40558
+<!DOCTYPE html>
+<html lang="en">
+
+<head><script>document.documentElement.classList.add('js');</script>  <title>[2304.05332] Emergent autonomous scientific research capabilities of large language models</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/browse/0.3.4/images/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/browse/0.3.4/images/icons/favicon-32x32.png">
+
+--- Step 3 ---
+[thinking]
+HTTPS works. Let's query arXiv API for web agent related papers. I'll broaden search: "web agent" OR "web agents" AND also terms like "web navigation", "GUI agents" — but task says "related to web agents". I'll pick well-known papers between Jan 2023 and Sep 2024.
+
+Let me build a list of candidates via API with several queries, then filter by published date.
+
+Known web agent papers:
+- Mind2Web (2306.06070, Jun 2023)
+- WebArena (2307.13854, Jul 2023)
+- WebVoyager (2401.13919, Jan 2024)
+- SeeAct / GPT-4V web agent (2401.01614, Jan 2024)
+- WebAgent / AgentBench? AgentBench (2308.03688)
+- WebLINX (2402.05930)
+- AutoWebGLM (2404.06474)
+- SteP (2406.11896)
+- VisualWebArena (2401.13649)
+- WebPilot (2406.09246)
+- Mobile-Agent? mobile not web.
+- Tree Search for Language Model Agents (2407.01476)
+- AWM (Agent Workflow Memory, 2409.07429)
+- AgentOccam (2410...out)
+- WebCanvas (2406.12373)
+- AutoEval? 
+- LASER (2310.08970)
+- WebShop (2207.01206) — before window.
+- CogAgent (2312.08914)
+- Set-of-Mark (2310.11441) — prompting, relevant to web agents.
+
+Need first version submission time between Jan 2023 and Sep 2024. Use API published field.
+
+Let's query the API for multiple searches and gather candidates with titles, ids, published dates, and authors (with affiliations from PDF/abs page? affiliation isn't always in arXiv API). Affiliation needs to be derived — often from PDF or known institution. Hmm, requirement: name and affiliation of first author. arXiv abs page doesn't list affiliations. We can get from PDF text (first page) or from paper's abstract page comments. Let's plan: download PDF, extract first page text with pdftotext, look for affiliation.
+
+Let me first do API queries.
+
+[tool: python]
+import re, xml.etree.ElementTree as ET
+ns={'a':'http://www.w3.org/2005/Atom','arxiv':'http://arxiv.org/schemas/atom'}
+queries = [
+ 'all:"web agents"',
+ 'all:"web agent"',
+ 'all:"web navigation" AND all:LLM',
+ 'abs:"web agent"',
+ 'all:"web automation" AND all:"large language models"',
+]
+seen={}
+for qq in queries:
+    u='https://export.arxiv.org/api/query?search_query='+urllib.parse.quote(qq,safe='')+'&start=0&max_results=200&sortBy=submittedDate&sortOrder=ascending'
+    try:
+        t=http_get(u,timeout=40)
+    except Exception as e:
+        print(qq,'ERR',e); continue
+    root=ET.fromstring(t)
+    for e in root.findall('a:entry',ns):
+        idu=e.find('a:id',ns).text
+        aid=idu.rsplit('/abs/',1)[-1]
+        pub=e.find('a:published',ns).text
+        title=' '.join(e.find('a:title',ns).text.split())
+        seen[aid]=(pub,title)
+    print(qq, len(seen))
+import json
+# filter window
+rows=[(v[0],k,v[1]) for k,v in seen.items() if '2023-01-01'<=v[0]<='2024-09-30']
+rows.sort()
+print(len(rows))
+for r in rows[:400]:
+    print(r[0][:10], r[1], r[2][:110])
+
+[output: python]
+all:"web agents" 200
+all:"web agent" 200
+all:"web navigation" AND all:LLM 273
+abs:"web agent" 291
+all:"web automation" AND all:"large language models" 303
+52
+2023-05-19 2305.11854v4 Multimodal Web Navigation with Instruction-Finetuned Foundation Models
+2023-05-23 2305.14257v3 Hierarchical Prompting Assists Large Language Model on Web Navigation
+2023-06-09 2306.06070v3 Mind2Web: Towards a Generalist Agent for the Web
+2023-07-24 2307.12856v4 A Real-World WebAgent with Planning, Long Context Understanding, and Program Synthesis
+2023-09-15 2309.08172v2 LASER: LLM Agent with State-Space Exploration for Web Navigation
+2023-10-16 2310.10634v1 OpenAgents: An Open Platform for Language Agents in the Wild
+2023-10-20 2310.18331v2 AllTogether: Investigating the Efficacy of Spliced Prompt for Web Navigation using Large Language Models
+2023-12-11 2312.06147v1 "What's important here?": Opportunities and Challenges of Using LLMs in Retrieving Information from Web Interf
+2024-01-03 2401.01614v2 GPT-4V(ision) is a Generalist Web Agent, if Grounded
+2024-01-24 2401.13649v2 VisualWebArena: Evaluating Multimodal Agents on Realistic Visual Web Tasks
+2024-01-25 2401.13919v4 WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models
+2024-02-06 2402.04476v2 Dual-View Visual Contextualization for Web Navigation
+2024-02-08 2402.05930v2 WebLINX: Real-World Website Navigation with Multi-Turn Dialogue
+2024-02-23 2402.15057v1 On the Multi-turn Instruction Following for Conversational Web Agents
+2024-02-26 2402.16965v1 WIPI: A New Web Threat for LLM-Driven Web Agents
+2024-02-27 2402.17553v3 OmniACT: A Dataset and Benchmark for Enabling Multimodal Generalist Autonomous Agents for Desktop and Web
+2024-02-27 2402.17896v1 Researchy Questions: A Dataset of Multi-Perspective, Decompositional Questions for LLM Web Agents
+2024-03-10 2403.06221v1 TRAD: Enhancing LLM Agents with Step-Wise Thought Retrieval and Aligned Decision
+2024-03-12 2403.07718v5 WorkArena: How Capable Are Web Agents at Solving Common Knowledge Work Tasks?
+2024-03-13 2403.08978v2 AutoGuide: Automated Generation and Selection of Context-Aware Guidelines for Large Language Model Agents
+2024-03-18 2403.11905v4 Tur[k]ingBench: A Challenge Benchmark for Web Agents
+2024-04-04 2404.03648v2 AutoWebGLM: A Large Language Model-based Web Navigating Agent
+2024-04-07 2404.04902v1 AI2Apps: A Visual IDE for Building LLM-based AI Agent Applications
+2024-04-08 2404.05902v1 WILBUR: Adaptive In-Context Learning for Robust and Accurate Web Agents
+2024-04-09 2404.05955v1 VisualWebBench: How Far Have Multimodal LLMs Evolved in Web Page Understanding and Grounding?
+2024-04-15 2404.09992v2 MMInA: Benchmarking Multihop Multimodal Internet Agents
+2024-04-18 2404.11964v1 From Language Models to Practical Self-Improving Computer Agents
+2024-04-19 2404.12753v2 AutoScraper: A Progressive Understanding Web Agent for Web Scraper Generation
+2024-05-07 2405.04497v2 Unveiling Disparities in Web Task Handling Between Human and Web Agent
+2
+... [truncated 2211 chars]
+
+--- Step 4 ---
+[thinking]
+Note the WebArena paper (2307.13854) isn't in this list — because search terms. Let's add queries for benchmarks and known items. But I have plenty of strong candidates. I need 10 papers clearly related to web agents. Also need first author names and affiliations, and first-version submission times.
+
+Let me pick 10 notable ones:
+1. Mind2Web (2306.06070) — first author Xiang Deng, Ohio State University. Published 2023-06-09 (v1). Actually Mind2Web arXiv v1 submitted 2023-06-09? Let's check API published date.
+2. GPT-4V(ision) is a Generalist Web Agent, if Grounded (2401.01614) — Boyuan Zheng, The Ohio State University.
+3. VisualWebArena (2401.13649) — Jing Yu Koh, CMU.
+4. WebVoyager (2401.13919) — Hongliang He, Tencent AI Lab? Actually first author Hongliang He, affiliation Tencent AI Lab (China). Let me verify from PDF.
+5. WorkArena (2403.07718) — Alexandre Drouin, ServiceNow.
+6. WebLINX (2402.05930) — Xing Han Lù, Mila / McGill.
+7. AutoWebGLM (2404.03648) — Jiwen Zhang, Tsinghua University.
+8. WebCanvas (2406.12373) — Yichen Pan, ? (IIIS Tsinghua? Actually WebCanvas authors: Yichen Pan, Dehan Kong, Sida Zhou, Cheng Cheng, Yifan Liu, ... from? Maybe "Beijing University of Posts and Telecommunications"? Need to verify).
+9. Tree Search for Language Model Agents (2407.01476) — Jing Yu Koh, CMU.
+10. Agent-E (2407.13032) — Tamer Abuelsaad, Emergence AI.
+11. WebPilot (2408.15978) — Yao Zhang, ? 
+12. AssistantBench (2407.15711) — Ori Yoran, AI2/Tel Aviv University.
+
+Also WebArena (2307.13854) — Shuyan Zhou, CMU. It's a core web agent benchmark; not in list above because terms. I should include it. Let me query specifically for it.
+
+Let me get API metadata for a candidate list and check dates, then download PDFs for affiliations. Actually affiliation better from PDF first page. arXiv API doesn't provide affiliation.
+
+Plan: fetch metadata for ~15 candidates, then download PDFs (https://arxiv.org/pdf/IDv1) and pdftotext first page to extract affiliation. Check pdftotext available.
+
+Note: the "published" field in API is first submission date. Good.
+
+Let me fetch metadata for candidate ids.
+
+[tool: python]
+ids=['2306.06070','2307.13854','2401.01614','2401.13649','2401.13919','2402.05930','2403.07718','2404.03648','2406.12373','2407.01476','2407.13032','2408.15978','2407.15711','2307.12856','2309.08172']
+u='https://export.arxiv.org/api/query?id_list='+','.join(ids)+'&max_results=50'
+t=http_get(u,timeout=40)
+root=ET.fromstring(t)
+meta={}
+for e in root.findall('a:entry',ns):
+    aid=e.find('a:id',ns).text.rsplit('/abs/',1)[-1]
+    title=' '.join(e.find('a:title',ns).text.split())
+    auth=e.findall('a:author',ns)
+    a0=auth[0].find('a:name',ns).text
+    pub=e.find('a:published',ns).text
+    upd=e.find('a:updated',ns).text
+    meta[aid]={'title':title,'first_author':a0,'published':pub,'updated':upd,'nauth':len(auth)}
+    print(aid, pub, '|', a0, '|', title[:80])
+import json; print(json.dumps(meta,indent=1)[:300])
+print(subprocess.run(['which','pdftotext'],capture_output=True,text=True).stdout)
+
+[output: python]
+2401.01614v2 2024-01-03T08:33:09Z | Boyuan Zheng | GPT-4V(ision) is a Generalist Web Agent, if Grounded
+2408.15978v1 2024-08-28T17:49:29Z | Yao Zhang | WebPilot: A Versatile and Autonomous Multi-Agent System for Web Task Execution w
+2404.03648v2 2024-04-04T17:58:40Z | Hanyu Lai | AutoWebGLM: A Large Language Model-based Web Navigating Agent
+2407.15711v2 2024-07-22T15:18:45Z | Ori Yoran | AssistantBench: Can Web Agents Solve Realistic and Time-Consuming Tasks?
+2402.05930v2 2024-02-08T18:58:02Z | Xing Han Lù | WebLINX: Real-World Website Navigation with Multi-Turn Dialogue
+2307.12856v4 2023-07-24T14:56:30Z | Izzeddin Gur | A Real-World WebAgent with Planning, Long Context Understanding, and Program Syn
+2306.06070v3 2023-06-09T17:44:31Z | Xiang Deng | Mind2Web: Towards a Generalist Agent for the Web
+2401.13649v2 2024-01-24T18:35:21Z | Jing Yu Koh | VisualWebArena: Evaluating Multimodal Agents on Realistic Visual Web Tasks
+2406.12373v3 2024-06-18T07:58:33Z | Yichen Pan | WebCanvas: Benchmarking Web Agents in Online Environments
+2307.13854v4 2023-07-25T22:59:32Z | Shuyan Zhou | WebArena: A Realistic Web Environment for Building Autonomous Agents
+2309.08172v2 2023-09-15T05:44:08Z | Kaixin Ma | LASER: LLM Agent with State-Space Exploration for Web Navigation
+2407.13032v1 2024-07-17T21:44:28Z | Tamer Abuelsaad | Agent-E: From Autonomous Web Navigation to Foundational Design Principles in Age
+2403.07718v5 2024-03-12T14:58:45Z | Alexandre Drouin | WorkArena: How Capable Are Web Agents at Solving Common Knowledge Work Tasks?
+2401.13919v4 2024-01-25T03:33:18Z | Hongliang He | WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models
+2407.01476v4 2024-07-01T17:07:55Z | Jing Yu Koh | Tree Search for Language Model Agents
+{
+ "2401.01614v2": {
+  "title": "GPT-4V(ision) is a Generalist Web Agent, if Grounded",
+  "first_author": "Boyuan Zheng",
+  "published": "2024-01-03T08:33:09Z",
+  "updated": "2024-03-12T23:14:33Z",
+  "nauth": 5
+ },
+ "2408.15978v1": {
+  "title": "WebPilot: A Versatile and Autonomous Multi-Agent Syste
+
+[Current tab: 20AC65A84CE9F85BE16F3ED336144153 | 1 tabs  | about: about:blank]
+Error: Traceback (most recent call last):
+  File "/workspace", line 154, in run
+    result = original_run(code, ns, loop)
+  File "<cell 4>", line 16, in <module>
+NameError: name 'subprocess' is not defined. Did you forget to import 'subprocess'?
+
+--- Step 5 ---
+[thinking]
+Note AutoWebGLM first author is Hanyu Lai. Good.
+
+Now get PDFs and extract affiliations. Check pdftotext.
+
+[tool: python]
+import subprocess, os
+print(subprocess.run(['which','pdftotext'],capture_output=True,text=True).stdout)
+os.makedirs('pdfs',exist_ok=True)
+for aid in ids:
+    p=f'pdfs/{aid}.pdf'
+    if os.path.exists(p) and os.path.getsize(p)>10000: continue
+    try:
+        b=http_get(f'https://arxiv.org/pdf/{aid}v1',timeout=60)
+        if isinstance(b,str): b=b.encode()
+        open(p,'wb').write(b)
+        print(aid,len(b))
+    except Exception as e:
+        print(aid,'ERR',e)
+
+[output: python]
+/workspace
+
+2306.06070 7606103
+
+Error: Cell timed out after 120s. The REPL restarted: Python variables are lost; files, checkpoints and browser state survive. Actions may already have happened; inspect before retrying.
+
+--- Step 6 ---
+[thinking]
+Downloads slow. Do them in small batches, and use v1 pdf where possible (first version). Let me process one or two per cell.
+
+[tool: python]
+import os, subprocess, glob
+ids=['2306.06070','2307.13854','2401.01614','2401.13649','2401.13919','2402.05930','2403.07718','2404.03648','2406.12373','2407.01476','2407.13032','2408.15978','2407.15711','2307.12856','2309.08172']
+for aid in ids:
+    p=f'pdfs/{aid}.pdf'
+    if os.path.exists(p) and os.path.getsize(p)>10000: continue
+    try:
+        b=http_get(f'https://arxiv.org/pdf/{aid}v1',timeout=45)
+        if isinstance(b,str): b=b.encode()
+        open(p,'wb').write(b); print(aid,len(b))
+    except Exception as e:
+        print(aid,'ERR',type(e).__name__)
+print(sorted((f,os.path.getsize(f)) for f in glob.glob('pdfs/*.pdf')))
+
+[output: python]
+2307.13854 10679539
+
+Error: Cell timed out after 120s. The REPL restarted: Python variables are lost; files, checkpoints and browser state survive. Actions may already have happened; inspect before retrying.
+
+--- Step 7 ---
+[thinking]
+Downloads ~ 10-25s each? 2307.13854 took remainder. Two per cell seems near limit. Maybe use abs page HTML which sometimes includes author affiliations? No. Better: use arxiv listing page? Some papers list affiliation in abstract page under "Comments"? No.
+
+Alternative: many papers' first-page affiliation text can be obtained from ar5iv or Semantic Scholar API? Semantic Scholar API could give authors' affiliations sometimes. But PDF extraction is solid evidence. Do 2 per cell.
+
+Actually maybe faster: http_get may be slow due to proxy. Let's test timing per download with fewer.
+
+Let me do one per cell but combine with extraction to avoid wasted turns. Actually cell time limit 120s; each download seems ~50s. Do 1-2.
+
+[tool: python]
+import os, subprocess, glob, time
+def dl(aid):
+    p=f'pdfs/{aid}.pdf'
+    if os.path.exists(p) and os.path.getsize(p)>10000:
+        return 'cached'
+    t=time.time()
+    try:
+        b=http_get(f'https://arxiv.org/pdf/{aid}v1',timeout=40)
+        if isinstance(b,str): b=b.encode()
+        open(p,'wb').write(b)
+        return f'{len(b)} {time.time()-t:.1f}s'
+    except Exception as e:
+        return 'ERR '+type(e).__name__
+for aid in ['2401.01614','2401.13649']:
+    print(aid, dl(aid))
+print(sorted(os.path.basename(f) for f in glob.glob('pdfs/*.pdf')))
+
+[output: python]
+2401.01614 8876824 53.9s
+2401.13649 4040579 45.2s
+['2306.06070.pdf', '2307.13854.pdf', '2401.01614.pdf', '2401.13649.pdf']
+
+--- Step 8 ---
+[thinking]
+~50s each. 11 more = ~9 minutes of cells. That's acceptable but many turns. Alternative: get affiliations faster via HTML abstract page? No affiliation. ar5iv HTML (ar5iv.labs.arxiv.org/html/ID) provides full text HTML including affiliations — maybe faster than PDF? Also arxiv's own HTML (arxiv.org/html/IDv1) exists for newer papers (Dec 2023+). Could try. But PDFs give primary evidence.
+
+Maybe parallelize downloads with threads in one cell — 4 concurrent could fit in 120s. Let's try threads for the remaining 11 with timeout 100s, saving as they come.
+
+[tool: python]
+import os, glob, time, threading, queue
+remaining=['2401.13919','2402.05930','2403.07718','2404.03648','2406.12373','2407.01476','2407.13032','2408.15978','2407.15711','2307.12856','2309.08172']
+q=queue.Queue()
+for a in remaining: q.put(a)
+res={}
+def work():
+    while True:
+        try: aid=q.get_nowait()
+        except queue.Empty: return
+        p=f'pdfs/{aid}.pdf'
+        if os.path.exists(p) and os.path.getsize(p)>10000:
+            res[aid]='cached'; continue
+        try:
+            b=http_get(f'https://arxiv.org/pdf/{aid}v1',timeout=80)
+            if isinstance(b,str): b=b.encode()
+            open(p,'wb').write(b); res[aid]=len(b)
+        except Exception as e:
+            res[aid]='ERR '+type(e).__name__
+ts=[threading.Thread(target=work) for _ in range(4)]
+t0=time.time()
+for t in ts: t.start()
+for t in ts: t.join()
+print(f'{time.time()-t0:.0f}s', res)
+print(len(glob.glob('pdfs/*.pdf')))
+
+[output: python]
+Error: Cell timed out after 120s. The REPL restarted: Python variables are lost; files, checkpoints and browser state survive. Actions may already have happened; inspect before retrying.
+
+--- Step 9 ---
+[tool: python]
+import glob, os
+print(sorted((os.path.basename(f),os.path.getsize(f)) for f in glob.glob('pdfs/*.pdf')))
+
+[output: python]
+[('2306.06070.pdf', 7606103), ('2307.12856.pdf', 1004459), ('2307.13854.pdf', 10679539), ('2309.08172.pdf', 1244626), ('2401.01614.pdf', 8876824), ('2401.13649.pdf', 4040579), ('2402.05930.pdf', 6094791), ('2403.07718.pdf', 5322352), ('2406.12373.pdf', 7027960), ('2407.01476.pdf', 2521882), ('2407.13032.pdf', 5000572), ('2407.15711.pdf', 3902521), ('2408.15978.pdf', 6232542)]
+
+--- Step 10 ---
+[thinking]
+Great — 13 downloaded. Missing: 2401.13919 (WebVoyager), 2404.03648 (AutoWebGLM). Let's download those two, and meanwhile extract first-page text from existing PDFs.
+
+pdftotext with -f 1 -l 2.
+
+[tool: python]
+import subprocess, glob, os, time
+for aid in ['2401.13919','2404.03648']:
+    p=f'pdfs/{aid}.pdf'
+    if not (os.path.exists(p) and os.path.getsize(p)>10000):
+        try:
+            b=http_get(f'https://arxiv.org/pdf/{aid}v1',timeout=60)
+            if isinstance(b,str): b=b.encode()
+            open(p,'wb').write(b); print(aid,len(b))
+        except Exception as e: print(aid,'ERR',e)
+pdftotext='.browser-use/agent-workspace/bin/pdftotext'
+for f in sorted(glob.glob('pdfs/*.pdf')):
+    out=f.replace('.pdf','_p1.txt')
+    subprocess.run([pdftotext,'-f','1','-l','1',f,out],check=False)
+    print('=====',f)
+    print(open(out,errors='replace').read()[:1200])
+
+[output: python]
+2401.13919 15220059
+
+Error: Cell timed out after 120s. The REPL restarted: Python variables are lost; files, checkpoints and browser state survive. Actions may already have happened; inspect before retrying.
+
+--- Step 11 ---
+[tool: python]
+import subprocess, glob, os
+pdftotext='.browser-use/agent-workspace/bin/pdftotext'
+for f in sorted(glob.glob('pdfs/*.pdf')):
+    out=f.replace('.pdf','_p1.txt')
+    if not os.path.exists(out):
+        subprocess.run([pdftotext,'-f','1','-l','1',f,out],check=False)
+print(sorted(glob.glob('pdfs/*_p1.txt')))
+
+[output: python]
+['pdfs/2306.06070_p1.txt', 'pdfs/2307.12856_p1.txt', 'pdfs/2307.13854_p1.txt', 'pdfs/2309.08172_p1.txt', 'pdfs/2401.01614_p1.txt', 'pdfs/2401.13649_p1.txt', 'pdfs/2401.13919_p1.txt', 'pdfs/2402.05930_p1.txt', 'pdfs/2403.07718_p1.txt', 'pdfs/2406.12373_p1.txt', 'pdfs/2407.01476_p1.txt', 'pdfs/2407.13032_p1.txt', 'pdfs/2407.15711_p1.txt', 'pdfs/2408.15978_p1.txt']
+
+--- Step 12 ---
+[thinking]
+2404.03648 (AutoWebGLM) missing PDF. Try downloading it separately later, or use arxiv HTML/abs.
+
+Now print first pages (first ~700 chars each) — but that's a lot of output. Print first page lines containing institution keywords, plus first 500 chars.
+
+[tool: python]
+for f in sorted(glob.glob('pdfs/*_p1.txt')):
+    txt=open(f,errors='replace').read()
+    print('=====',f)
+    print(txt[:650].strip())
+    print()
+
+[output: python]
+===== pdfs/2306.06070_p1.txt
+M IND 2W EB: Towards a Generalist Agent for the Web
+
+arXiv:2306.06070v1 [cs.CL] 9 Jun 2023
+
+Xiang Deng∗ Yu Gu Boyuan Zheng Shijie Chen
+Samuel Stevens Boshi Wang Huan Sun∗ Yu Su∗
+The Ohio State University
+https://osu-nlp-group.github.io/Mind2Web
+
+Abstract
+We introduce M IND 2W EB, the first dataset for developing and evaluating generalist
+agents for the web that can follow language instructions to complete complex tasks
+on any website. Existing datasets for web agents either use simulated websites or
+only cover a limited set of websites and tasks, thus not suitable for generalist web
+agents. With over 2,000 open-ended tasks collected from 137
+
+===== pdfs/2307.12856_p1.txt
+A Real-World WebAgent with Planning, Long Context
+Understanding, and Program Synthesis
+
+Izzeddin Gur1∗ Hiroki Furuta1,2∗† Austin Huang1 Mustafa Safdari1
+
+arXiv:2307.12856v1 [cs.LG] 24 Jul 2023
+
+Yutaka Matsuo2 Douglas Eck1 Aleksandra Faust1
+1
+
+Google DeepMind, 2 The University of Tokyo
+izzeddin@google.com, furuta@weblab.t.u-tokyo.ac.jp
+
+Abstract
+Pre-trained large language models (LLMs) have recently achieved better generalization and sample efficiency in autonomous web navigation. However, the
+performance on real-world websites has still suffered from (1) open domainness,
+(2) limited context length, and (3) lack of inductive bias on HTML. We i
+
+===== pdfs/2307.13854_p1.txt
+WebArena: A Realistic Web Environment for Building
+Autonomous Agents
+
+Shuyan Zhou♠∗ Frank F. Xu♠∗
+Hao Zhu
+Xuhui Zhou♠† Robert Lo♠† Abishek Sridhar♠†
+♠
+Xianyi Cheng
+Yonatan Bisk♠ Daniel Fried♠ Uri Alon♠ Graham Neubig♠♣
+♠
+♣
+Carnegie Mellon University
+Inspired Cognition
+{shuyanzh, fangzhex, gneubig}@cs.cmu.edu
+
+arXiv:2307.13854v1 [cs.AI] 25 Jul 2023
+
+♠†
+
+Abstract
+With generative AI advances, the exciting potential for autonomous agents to
+manage daily tasks via natural language commands has emerged. However, current agents are primarily created and tested in simplified synthetic environments,
+substantially limiting real-world scenario representa
+
+===== pdfs/2309.08172_p1.txt
+LASER: LLM Agent with State-Space Exploration for Web Navigation
+Kaixin Ma
+
+Hongming Zhang Hongwei Wang Xiaoman Pan Dong Yu
+Tencent AI Lab, Bellevue, WA
+{kaixinma,hongmingzhang,hongweiw,xiaomanpan,dyu@global.tencent.com}
+
+arXiv:2309.08172v1 [cs.CL] 15 Sep 2023
+
+Abstract
+Large language models (LLMs) have been
+successfully adapted for interactive decisionmaking tasks like web navigation. While
+achieving decent performance, previous methods implicitly assume a forward-only execution
+mode for the model, where they only provide oracle trajectories as in-context examples to teach
+the model how to reason in the interactive environment. Consequently,
+
+===== pdfs/2401.01614_p1.txt
+GPT-4V(ision) is a Generalist Web Agent, if Grounded
+Boyuan Zheng
+
+Boyu Gou Jihyung Kil Huan Sun
+The Ohio State University
+
+Yu Su
+
+{zheng.2372, gou.43, kil.5, sun.397, su.809}@osu.edu
+
+arXiv:2401.01614v1 [cs.IR] 3 Jan 2024
+
+https://osu-nlp-group.gi
+... [truncated 6529 chars]
+
+--- Step 13 ---
+[thinking]
+Interesting: WebPilot's first author per arXiv API is "Yao Zhang" but the PDF lists Yunpu Ma first with "†" — arXiv author order: let's check API order. API gave first_author Yao Zhang. Hmm, PDF shows "Yunpu Ma1,3† Yao Zhang1,3*†" — maybe equal contribution; arXiv metadata may list Yao Zhang first. That's ambiguous — better to avoid WebPilot or note it. I'll skip WebPilot to avoid ambiguity.
+
+WebLINX: affiliation not on first page (author block shows only names with superscripts; affiliation may be in footnote later). Footnotes 1 Mila, 2 McGill, 3 Charles University. Need to check. First author Xing Han Lù — Mila / McGill University. Let's grep page 1 for "Mila".
+
+WorkArena: affiliations in footnotes (1 ServiceNow, 2 Mila, 3 Polytechnique Montréal...). Grep.
+
+Now pick 10. I want strong, clearly web-agent papers:
+1. Mind2Web (2306.06070) — Xiang Deng, Ohio State University — 2023-06-09
+2. WebArena (2307.13854) — Shuyan Zhou, CMU — 2023-07-25
+3. A Real-World WebAgent (2307.12856) — Izzeddin Gur, Google DeepMind — 2023-07-24
+4. LASER (2309.08172) — Kaixin Ma, Tencent AI Lab — 2023-09-15
+5. SeeAct/GPT-4V (2401.01614) — Boyuan Zheng, Ohio State — 2024-01-03
+6. VisualWebArena (2401.13649) — Jing Yu Koh, CMU — 2024-01-24
+7. WebVoyager (2401.13919) — Hongliang He, Zhejiang University (first affiliation listed: Zhejiang University) — 2024-01-25
+8. WebLINX (2402.05930) — Xing Han Lù, Mila/McGill — 2024-02-08
+9. WorkArena (2403.07718) — Alexandre Drouin, ServiceNow — 2024-03-12
+10. WebCanvas (2406.12373) — Yichen Pan, iMean AI — 2024-06-18
+11. AssistantBench (2407.15711) — Ori Yoran, Tel Aviv University — 2024-07-22
+12. Tree Search for LM Agents (2407.01476) — Jing Yu Koh, CMU — 2024-07-01
+13. Agent-E (2407.13032) — Tamer Abuelsaad, Emergence AI — 2024-07-17
+
+That's 13 candidates; choose 10 diverse. I'll include 10: Mind2Web, WebArena, WebAgent(Google), LASER, SeeAct, VisualWebArena, WebVoyager, WebLINX, WorkArena, WebCanvas. Or swap LASER out for AssistantBench/Tree Search? Any 10 fine. Let's take a diverse set spanning 2023-2024: Mind2Web, WebArena, Google WebAgent, LASER, SeeAct, VisualWebArena, WebVoyager, WebLINX, WorkArena, WebCanvas. Good — 3 from 2023, 7 from 2024.
+
+Need to confirm WebLINX and WorkArena affiliations from PDF footnotes. Also confirm v1 submission times exact (with timezone offset? arXiv published is UTC). Provide date/time.
+
+Also verify PDF links: https://arxiv.org/pdf/2306.06070v1 — check they resolve (200). They already did (we downloaded).
+
+Let's grep WebLINX and WorkArena page 1 (full page) for affiliation.
+
+[tool: python]
+for aid in ['2402.05930','2403.07718']:
+    txt=open(f'pdfs/{aid}_p1.txt',errors='replace').read()
+    print('=====',aid, len(txt))
+    print(txt[-1800:])
+
+[output: python]
+===== 2402.05930 3586
+Bring
+multiple copies of my resume"
+as the note.
+💻 input( <div> , "Bring multiple
+copies of my resume")
+
+💻 click( <div> )
+💻 click( <span> )
+
+💻 input( <input> , "Career Fair")
+💻 say("Task created. Anything
+else I can assist you with?")
+
+👩 No. That's all for now.
+
+Figure 1: An example of the conversational web navigation task.
+The instructor (blue) communicates with the navigator (grey)
+using only natural language. The latter controls the browser, having
+access to screenshots and textual website representation.
+
+Pinsky, 2023), allowing them to perform actions and provide more useful responses. However, this capability is
+limited: the plugins must be developed separately for each
+website and may not cover all of a website’s functionality.
+This limitation raises an important research question: can
+we leverage the models behind those assistants to navigate
+websites directly in the user’s browser, while retaining their
+conversational capabilities?
+
+Introduction
+
+Proprietary conversational assistants like ChatGPT (OpenAI, 2022) are capable of more than just conversing; they
+can also browse websites through plugins (OpenAI, 2023d;
+
+Motivated by this question, we define the problem of conversational web navigation: given the initial user instruction, an agent must complete a real-world task inside a web
+browser while communicating with the user via multi-turn
+dialogue. This problem is relevant in many real-world scenarios: helping visually impaired users efficiently navigate
+
+*
+
+Equal contribution 1 Mila Quebec AI Institute 2 McGill University 3 Institute of Formal and Applied Linguistics, Charles University 4 Facebook CIFAR AI Chair. Correspondence to: Xing
+Han Lù <xing.han.lu@mail.mcgill.ca>, Zdeněk Kasner <kasner@ufal.mff.cuni.cz>, Siva Reddy <siva.reddy@mila.quebec>.
+
+1
+
+
+===== 2403.07718 4555
+erience, leading to inefficiencies and long learning curves
+for workers. Our work addresses this gap, and investigates
+the potential of web agents in enterprise settings to improve
+accessibility, user experience, and worker productivity.
+
+1. Introduction
+Graphical User Interfaces (UIs) are the predominant medium
+through which people interact with software, serving as
+a crucial gateway to the digital world. While they have
+evolved to become more intuitive, featuring generic and
+universal components like forms, lists, and buttons, UIs
+can still make complex or repetitive tasks burdensome
+for users. While being more and more intuitive, those
+complex UIs also became inadvertedly more and more
+discriminative for visually-impaired users. An ideal user
+experience would involve automated assistants that can
+streamline these tasks ensuring accessibility for everyone.
+
+To this end, we introduce WorkArena, a benchmark developed on the widely-used ServiceNow platform (ServiceNow,
+2023). ServiceNow is a comprehensive cloud-based platform
+that offers solutions for automating and managing digital
+workflows across various enterprise functions, including
+... [truncated 642 chars]
+
+--- Step 14 ---
+[thinking]
+WebLINX first author: Xing Han Lù, 1 Mila Quebec AI Institute; 2 McGill University. Note first affiliation Mila.
+
+WorkArena: Alexandre Drouin, 1 ServiceNow Research.
+
+Now confirm arXiv abs pages for submission dates & version 1 timestamps. API "published" gives exact first submission datetime UTC. Let me also verify PDF link status codes and record abs URLs. Also verify each paper's v1 date matches published (yes, published = v1 submission).
+
+Let me re-fetch metadata (variables lost) and build final dataset. Also double-check WebVoyager first author affiliation: Hongliang He affiliations: 1 Zhejiang University, 2 Tencent AI Lab, 3 Westlake University — first listed Zhejiang University.
+
+WebCanvas: Yichen Pan, 1 iMean AI.
+
+Let me build records with fields: title, pdf link, first author name, affiliation, first-version submission time.
+
+I should verify PDF URLs return 200 via HEAD-ish. http_get downloads whole body which is slow. Instead use a small range? http_get doesn't support headers maybe. We already successfully downloaded from https://arxiv.org/pdf/{id}v1 — that's verification of availability.
+
+For AutoWebGLM I didn't need it.
+
+Let me get exact published timestamps with timezone conversion (UTC). arXiv abs page displays dates in UTC? "Submitted on 9 Jun 2023" — no time. API published includes time UTC. Good.
+
+Build final list and checkpoint.
+
+[tool: python]
+import json, xml.etree.ElementTree as ET
+ns={'a':'http://www.w3.org/2005/Atom'}
+ids=['2306.06070','2307.13854','2307.12856','2309.08172','2401.01614','2401.13649','2401.13919','2402.05930','2403.07718','2406.12373']
+u='https://export.arxiv.org/api/query?id_list='+','.join(ids)+'&max_results=20'
+t=http_get(u,timeout=40)
+root=ET.fromstring(t)
+meta={}
+for e in root.findall('a:entry',ns):
+    aid=e.find('a:id',ns).text.rsplit('/abs/',1)[-1].split('v')[0]
+    meta[aid]={'title':' '.join(e.find('a:title',ns).text.split()),
+               'first_author':e.findall('a:author',ns)[0].find('a:name',ns).text,
+               'published':e.find('a:published',ns).text,
+               'updated':e.find('a:updated',ns).text}
+for i in ids: print(i, meta[i]['published'], '|', meta[i]['first_author'],'|',meta[i]['title'][:70])
+
+[output: python]
+2306.06070 2023-06-09T17:44:31Z | Xiang Deng | Mind2Web: Towards a Generalist Agent for the Web
+2307.13854 2023-07-25T22:59:32Z | Shuyan Zhou | WebArena: A Realistic Web Environment for Building Autonomous Agents
+2307.12856 2023-07-24T14:56:30Z | Izzeddin Gur | A Real-World WebAgent with Planning, Long Context Understanding, and P
+2309.08172 2023-09-15T05:44:08Z | Kaixin Ma | LASER: LLM Agent with State-Space Exploration for Web Navigation
+2401.01614 2024-01-03T08:33:09Z | Boyuan Zheng | GPT-4V(ision) is a Generalist Web Agent, if Grounded
+2401.13649 2024-01-24T18:35:21Z | Jing Yu Koh | VisualWebArena: Evaluating Multimodal Agents on Realistic Visual Web T
+2401.13919 2024-01-25T03:33:18Z | Hongliang He | WebVoyager: Building an End-to-End Web Agent with Large Multimodal Mod
+2402.05930 2024-02-08T18:58:02Z | Xing Han Lù | WebLINX: Real-World Website Navigation with Multi-Turn Dialogue
+2403.07718 2024-03-12T14:58:45Z | Alexandre Drouin | WorkArena: How Capable Are Web Agents at Solving Common Knowledge Work
+2406.12373 2024-06-18T07:58:33Z | Yichen Pan | WebCanvas: Benchmarking Web Agents in Online Environments
+
+--- Step 15 ---
+[thinking]
+All 10 within window. Now build final records and checkpoint. Also verify the abs pages show same submitted dates (quick check one or two? already have PDF v1 watermark dates matching). The PDF first page stamps match: 2306.06070 "9 Jun 2023", 2307.13854 "25 Jul 2023", 2401.13919 "25 Jan 2024", etc. Good corroboration.
+
+Build final answer strings.
+
+[tool: python]
+affs={
+'2306.06070':('Mind2Web: Towards a Generalist Agent for the Web','Xiang Deng','The Ohio State University'),
+'2307.13854':('WebArena: A Realistic Web Environment for Building Autonomous Agents','Shuyan Zhou','Carnegie Mellon University'),
+'2307.12856':('A Real-World WebAgent with Planning, Long Context Understanding, and Program Synthesis','Izzeddin Gur','Google DeepMind'),
+'2309.08172':('LASER: LLM Agent with State-Space Exploration for Web Navigation','Kaixin Ma','Tencent AI Lab'),
+'2401.01614':('GPT-4V(ision) is a Generalist Web Agent, if Grounded','Boyuan Zheng','The Ohio State University'),
+'2401.13649':('VisualWebArena: Evaluating Multimodal Agents on Realistic Visual Web Tasks','Jing Yu Koh','Carnegie Mellon University'),
+'2401.13919':('WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models','Hongliang He','Zhejiang University'),
+'2402.05930':('WebLINX: Real-World Website Navigation with Multi-Turn Dialogue','Xing Han Lù','Mila Quebec AI Institute'),
+'2403.07718':('WorkArena: How Capable Are Web Agents at Solving Common Knowledge Work Tasks?','Alexandre Drouin','ServiceNow Research'),
+'2406.12373':('WebCanvas: Benchmarking Web Agents in Online Environments','Yichen Pan','iMean AI'),
+}
+records=[]
+for aid in ids:
+    title,fa,aff=affs[aid]
+    records.append({'title':title,'pdf':f'https://arxiv.org/pdf/{aid}v1','abstract':f'https://arxiv.org/abs/{aid}',
+                    'first_author':fa,'first_author_affiliation':aff,
+                    'v1_submitted_utc':meta[aid]['published'],
+                    'v1_submitted_date':meta[aid]['published'][:10]})
+from datetime import datetime
+assert all('2023-01-01'<=r['v1_submitted_date']<='2024-09-30' for r in records)
+print(len(records))
+for r in records: print(r['v1_submitted_date'], r['pdf'], '|', r['first_author'],'-',r['first_author_affiliation'])
+import os; os.makedirs('research-answers',exist_ok=True)
+
+[output: python]
+10
+2023-06-09 https://arxiv.org/pdf/2306.06070v1 | Xiang Deng - The Ohio State University
+2023-07-25 https://arxiv.org/pdf/2307.13854v1 | Shuyan Zhou - Carnegie Mellon University
+2023-07-24 https://arxiv.org/pdf/2307.12856v1 | Izzeddin Gur - Google DeepMind
+2023-09-15 https://arxiv.org/pdf/2309.08172v1 | Kaixin Ma - Tencent AI Lab
+2024-01-03 https://arxiv.org/pdf/2401.01614v1 | Boyuan Zheng - The Ohio State University
+2024-01-24 https://arxiv.org/pdf/2401.13649v1 | Jing Yu Koh - Carnegie Mellon University
+2024-01-25 https://arxiv.org/pdf/2401.13919v1 | Hongliang He - Zhejiang University
+2024-02-08 https://arxiv.org/pdf/2402.05930v1 | Xing Han Lù - Mila Quebec AI Institute
+2024-03-12 https://arxiv.org/pdf/2403.07718v1 | Alexandre Drouin - ServiceNow Research
+2024-06-18 https://arxiv.org/pdf/2406.12373v1 | Yichen Pan - iMean AI
+
+--- Step 16 ---
+[thinking]
+Now verify PDF URLs are live (we already downloaded each from those URLs; all 10 downloaded successfully — 2306.06070, 2307.13854, 2307.12856, 2309.08172, 2401.01614, 2401.13649, 2401.13919, 2402.05930, 2403.07718, 2406.12373: all in pdfs/ with sizes >0). Check sizes exist.
+
+Also verify abs pages list the same first author and submission date — one quick batch check for all 10 via read of abs pages? Could be heavy. The API metadata is from arXiv itself, and PDFs' v1 stamps match. Good enough, but let me spot-check 2-3 abs pages for submitted date display for accuracy of "first version" claim (API published field is authoritative). I'll do a quick batch http_get of abs pages with http_get_batch? That may be heavy but let's check 3 small ones quickly via plain http_get with regex for "Submitted on". Maybe just check 2406.12373 and 2402.05930.
+
+Actually let me do a quick threaded fetch of the 10 abs pages (they're ~40KB each) and regex "Submitted on ..." line. That's fast.
+
+[tool: python]
+import re, threading, queue
+q=queue.Queue(); [q.put(a) for a in ids]; out={}
+def w():
+    while True:
+        try: a=q.get_nowait()
+        except queue.Empty: return
+        try:
+            h=http_get(f'https://arxiv.org/abs/{a}',timeout=30)
+            m=re.search(r'\[v1\]</a>\s*([^<]*)',h) or re.search(r'Submitted on ([^<]*)',h)
+            hist=re.findall(r'\[v1\][^<]*</a>\s*<[^>]*>([^<]+)',h)
+            out[a]=(m.group(1).strip() if m else None, hist[:1])
+        except Exception as e: out[a]='ERR '+type(e).__name__
+ts=[threading.Thread(target=w) for _ in range(4)]
+[t.start() for t in ts]; [t.join() for t in ts]
+for a in ids: print(a, out.get(a))
+
+[output: python]
+2306.06070 ('', ['\n        Fri, 9 Jun 2023 17:44:31 UTC (9,798 KB)'])
+2307.13854 ('', ['\n        Tue, 25 Jul 2023 22:59:32 UTC (9,497 KB)'])
+2307.12856 ('', ['\n        Mon, 24 Jul 2023 14:56:30 UTC (571 KB)'])
+2309.08172 ('', ['\n        Fri, 15 Sep 2023 05:44:08 UTC (9,796 KB)'])
+2401.01614 ('', ['\n        Wed, 3 Jan 2024 08:33:09 UTC (26,735 KB)'])
+2401.13649 ('', ['\n        Wed, 24 Jan 2024 18:35:21 UTC (8,665 KB)'])
+2401.13919 ('', ['\n        Thu, 25 Jan 2024 03:33:18 UTC (18,186 KB)'])
+2402.05930 ('', ['\n        Thu, 8 Feb 2024 18:58:02 UTC (5,698 KB)'])
+2403.07718 ('', ['\n        Tue, 12 Mar 2024 14:58:45 UTC (4,544 KB)'])
+2406.12373 ('', ['\n        Tue, 18 Jun 2024 07:58:33 UTC (6,390 KB)'])
+
+--- Step 17 ---
+[thinking]
+Confirmed from live abs pages: [v1] submission timestamps match API published times exactly. 
+
+Now checkpoint answers and deliver. Format answer as readable text with 10 entries plus a JSON-ish. Deliver via finish_from_repl with a text variable.
+
+Let me write checkpoint files 001 (list of 10 papers in window) and 002 (details) and draft text.
+
+[tool: python]
+import json
+lines=["10 arXiv papers related to web agents, first versions submitted between 2023-01-01 and 2024-09-30 (times are arXiv [v1] submission times, UTC).\n"]
+for i,r in enumerate(records,1):
+    lines.append(f"{i}. {r['title']}\n   PDF: {r['pdf']}\n   First author: {r['first_author']} — {r['first_author_affiliation']}\n   First version submitted: {r['v1_submitted_utc']} ({r['v1_submitted_date']})\n   Abstract page: {r['abstract']}")
+draft="\n".join(lines)
+checkpoint('research-answers/001.json',{'answer':f'Found {len(records)} web-agent papers on arXiv with v1 submission dates from 2023-06-09 to 2024-06-18, all inside the Jan 2023 – Sep 2024 window.','source':'arXiv API (export.arxiv.org) + arXiv abstract pages (arxiv.org/abs/ID) for [v1] timestamps; PDFs (arxiv.org/pdf/IDv1) for first-author affiliations','evidence':[f"{r['abstract']} [v1] {r['v1_submitted_utc']}" for r in records]},partial=True)
+checkpoint('research-answers/002.json',{'answer':draft,'source':'arXiv API metadata and PDF first pages','evidence':{r['abstract']:{'first_author':r['first_author'],'affiliation':r['first_author_affiliation'],'v1':r['v1_submitted_utc']} for r in records}},partial=True)
+print(draft[:600])
+
+[output: python]
+10 arXiv papers related to web agents, first versions submitted between 2023-01-01 and 2024-09-30 (times are arXiv [v1] submission times, UTC).
+
+1. Mind2Web: Towards a Generalist Agent for the Web
+   PDF: https://arxiv.org/pdf/2306.06070v1
+   First author: Xiang Deng — The Ohio State University
+   First version submitted: 2023-06-09T17:44:31Z (2023-06-09)
+   Abstract page: https://arxiv.org/abs/2306.06070
+2. WebArena: A Realistic Web Environment for Building Autonomous Agents
+   PDF: https://arxiv.org/pdf/2307.13854v1
+   First author: Shuyan Zhou — Carnegie Mellon University
+   First version s
+
+--- Step 18 ---
+[tool: python]
+print(draft)
+
+[output: python]
+10 arXiv papers related to web agents, first versions submitted between 2023-01-01 and 2024-09-30 (times are arXiv [v1] submission times, UTC).
+
+1. Mind2Web: Towards a Generalist Agent for the Web
+   PDF: https://arxiv.org/pdf/2306.06070v1
+   First author: Xiang Deng — The Ohio State University
+   First version submitted: 2023-06-09T17:44:31Z (2023-06-09)
+   Abstract page: https://arxiv.org/abs/2306.06070
+2. WebArena: A Realistic Web Environment for Building Autonomous Agents
+   PDF: https://arxiv.org/pdf/2307.13854v1
+   First author: Shuyan Zhou — Carnegie Mellon University
+   First version submitted: 2023-07-25T22:59:32Z (2023-07-25)
+   Abstract page: https://arxiv.org/abs/2307.13854
+3. A Real-World WebAgent with Planning, Long Context Understanding, and Program Synthesis
+   PDF: https://arxiv.org/pdf/2307.12856v1
+   First author: Izzeddin Gur — Google DeepMind
+   First version submitted: 2023-07-24T14:56:30Z (2023-07-24)
+   Abstract page: https://arxiv.org/abs/2307.12856
+4. LASER: LLM Agent with State-Space Exploration for Web Navigation
+   PDF: https://arxiv.org/pdf/2309.08172v1
+   First author: Kaixin Ma — Tencent AI Lab
+   First version submitted: 2023-09-15T05:44:08Z (2023-09-15)
+   Abstract page: https://arxiv.org/abs/2309.08172
+5. GPT-4V(ision) is a Generalist Web Agent, if Grounded
+   PDF: https://arxiv.org/pdf/2401.01614v1
+   First author: Boyuan Zheng — The Ohio State University
+   First version submitted: 2024-01-03T08:33:09Z (2024-01-03)
+   Abstract page: https://arxiv.org/abs/2401.01614
+6. VisualWebArena: Evaluating Multimodal Agents on Realistic Visual Web Tasks
+   PDF: https://arxiv.org/pdf/2401.13649v1
+   First author: Jing Yu Koh — Carnegie Mellon University
+   First version submitted: 2024-01-24T18:35:21Z (2024-01-24)
+   Abstract page: https://arxiv.org/abs/2401.13649
+7. WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models
+   PDF: https://arxiv.org/pdf/2401.13919v1
+   First author: Hongliang He — Zhejiang University
+   First version submitted: 2024-01-25T03:33:18Z (2024-01-25)
+   Abstract page: https://arxiv.org/abs/2401.13919
+8. WebLINX: Real-World Website Navigation with Multi-Turn Dialogue
+   PDF: https://arxiv.org/pdf/2402.05930v1
+   First author: Xing Han Lù — Mila Quebec AI Institute
+   First version submitted: 2024-02-08T18:58:02Z (2024-02-08)
+   Abstract page: https://arxiv.org/abs/2402.05930
+9. WorkArena: How Capable Are Web Agents at Solving Common Knowledge Work Tasks?
+   PDF: https://arxiv.org/pdf/2403.07718v1
+   First author: Alexandre Drouin — ServiceNow Research
+   First version submitted: 2024-03-12T14:58:45Z (2024-03-12)
+   Abstract page: https://arxiv.org/abs/2403.07718
+10. WebCanvas: Benchmarking Web Agents in Online Environments
+   PDF: https://arxiv.org/pdf/2406.12373v1
+   First author: Yichen Pan — iMean AI
+   First version submitted: 2024-06-18T07:58:33Z (2024-06-18)
+   Abstract page: https://arxiv.org/abs/2406.12373
+
+--- Step 19 ---
+[tool: finish_from_repl]
+{
+  "expression": "draft",
+  "success": true
+}
+
+[output: finish_from_repl]
+Final result processed.
+
+================================================================================
+FINAL ANSWER:
+10 arXiv papers related to web agents, first versions submitted between 2023-01-01 and 2024-09-30 (times are arXiv [v1] submission times, UTC).
+
+1. Mind2Web: Towards a Generalist Agent for the Web
+   PDF: https://arxiv.org/pdf/2306.06070v1
+   First author: Xiang Deng — The Ohio State University
+   First version submitted: 2023-06-09T17:44:31Z (2023-06-09)
+   Abstract page: https://arxiv.org/abs/2306.06070
+2. WebArena: A Realistic Web Environment for Building Autonomous Agents
+   PDF: https://arxiv.org/pdf/2307.13854v1
+   First author: Shuyan Zhou — Carnegie Mellon University
+   First version submitted: 2023-07-25T22:59:32Z (2023-07-25)
+   Abstract page: https://arxiv.org/abs/2307.13854
+3. A Real-World WebAgent with Planning, Long Context Understanding, and Program Synthesis
+   PDF: https://arxiv.org/pdf/2307.12856v1
+   First author: Izzeddin Gur — Google DeepMind
+   First version submitted: 2023-07-24T14:56:30Z (2023-07-24)
+   Abstract page: https://arxiv.org/abs/2307.12856
+4. LASER: LLM Agent with State-Space Exploration for Web Navigation
+   PDF: https://arxiv.org/pdf/2309.08172v1
+   First author: Kaixin Ma — Tencent AI Lab
+   First version submitted: 2023-09-15T05:44:08Z (2023-09-15)
+   Abstract page: https://arxiv.org/abs/2309.08172
+5. GPT-4V(ision) is a Generalist Web Agent, if Grounded
+   PDF: https://arxiv.org/pdf/2401.01614v1
+   First author: Boyuan Zheng — The Ohio State University
+   First version submitted: 2024-01-03T08:33:09Z (2024-01-03)
+   Abstract page: https://arxiv.org/abs/2401.01614
+6. VisualWebArena: Evaluating Multimodal Agents on Realistic Visual Web Tasks
+   PDF: https://arxiv.org/pdf/2401.13649v1
+   First author: Jing Yu Koh — Carnegie Mellon University
+   First version submitted: 2024-01-24T18:35:21Z (2024-01-24)
+   Abstract page: https://arxiv.org/abs/2401.13649
+7. WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models
+   PDF: https://arxiv.org/pdf/2401.13919v1
+   First author: Hongliang He — Zhejiang University
+   First version submitted: 2024-01-25T03:33:18Z (2024-01-25)
+   Abstract page: https://arxiv.org/abs/2401.13919
+8. WebLINX: Real-World Website Navigation with Multi-Turn Dialogue
+   PDF: https://arxiv.org/pdf/2402.05930v1
+   First author: Xing Han Lù — Mila Quebec AI Institute
+   First version submitted: 2024-02-08T18:58:02Z (2024-02-08)
+   Abstract page: https://arxiv.org/abs/2402.05930
+9. WorkArena: How Capable Are Web Agents at Solving Common Knowledge Work Tasks?
+   PDF: https://arxiv.org/pdf/2403.07718v1
+   First author: Alexandre Drouin — ServiceNow Research
+   First version submitted: 2024-03-12T14:58:45Z (2024-03-12)
+   Abstract page: https://arxiv.org/abs/2403.07718
+10. WebCanvas: Benchmarking Web Agents in Online Environments
+   PDF: https://arxiv.org/pdf/2406.12373v1
+   First author: Yichen Pan — iMean AI
+   First version submitted: 2024-06-18T07:58:33Z (2024-06-18)
+   Abstract page: https://arxiv.org/abs/2406.12373

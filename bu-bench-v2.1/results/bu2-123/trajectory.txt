@@ -1,0 +1,1019 @@
+Task ID: bu2-123
+Benchmark: bu-bench-v2.1
+Task: I need to identify the manufacturer associated with GTIN 4005009100337 so I can confirm the product’s manufacturer and company details. Use https://www.gs1.org/services/verified-by-gs1 and return one lookup result with the manufacturer name and every manufacturer/company-information field displayed for this GTIN. If the lookup is unavailable or blocked, report that specifically for this GTIN rather than treating the missing result as proof that no manufacturer exists.
+================================================================================
+
+--- Step 1 ---
+[assistant]
+I'll start by opening the GS1 Verified by GS1 lookup service.
+
+[tool: python]
+new_tab("https://www.gs1.org/services/verified-by-gs1")
+wait_for_load()
+print(page_info())
+print(js("document.body.innerText.slice(0,2000)"))
+
+[output: python]
+{'url': 'https://www.gs1.org/services/verified-by-gs1', 'title': 'Service unavailable', 'w': 1440, 'h': 813, 'sx': 0, 'sy': 0, 'pw': 1440, 'ph': 813}
+The request is blocked.
+20261202T171743Z-16594b599fcc8w87hC1BY1k1g40000002vpg000000001rgn
+
+[Document HTTP 403: https://www.gs1.org/services/verified-by-gs1]
+[Current tab: 49850E7BD54D24E0EE9CEF2D481DC27E | 1 tabs  | https://www.gs1.org/services/verified-by-gs1 Service unavailable]
+
+--- Step 2 ---
+[thinking]
+The request is blocked (403). Let me check whether this is an Azure Front door-like block. Maybe try the underlying API which the page uses? But the block is at the site level. Let me try http_get.
+
+Actually the instructions say: if blocked, report it. But let me make a reasonable attempt — check if the site works via http_get (different IP).
+
+Also there's a known API endpoint: https://www.gs1.org/services/verified-by-gs1/api/... Let me check.
+
+Also alternative: GS1 Verified by GS1 is also available at https://verified-by-gs1.gs1.org or via national member organization (GS1 Germany for 400... prefix). But requirement R1 says use gs1.org/services/verified-by-gs1.
+
+Let me first try to fetch.
+
+[tool: python]
+for u in ["https://www.gs1.org/services/verified-by-gs1",
+          "https://www.gs1.org/services/verified-by-gs1?gtin=4005009100337"]:
+    try:
+        r = http_get(u, timeout=20)
+        print(u, "OK", str(r)[:500])
+    except Exception as e:
+        print(u, "ERR", type(e).__name__, str(e)[:300])
+print(js("document.documentElement.outerHTML.slice(0,1500)"))
+
+[output: python]
+https://www.gs1.org/services/verified-by-gs1 ERR HTTPError HTTP Error 403: Forbidden
+https://www.gs1.org/services/verified-by-gs1?gtin=4005009100337 ERR HTTPError HTTP Error 403: Forbidden
+<html xmlns="http://www.w3.org/1999/xhtml"><head>
+    <meta content="text/html; charset=utf-8" http-equiv="content-type">
+    <style type="text/css">
+        body {
+            font-family: Arial;
+            margin-left: 40px;
+        }
+
+        img {
+            border: 0 none;
+        }
+
+        #content {
+            margin-left: auto;
+            margin-right: auto
+        }
+
+        #message h1 {
+            font-size: 24px;
+            font-weight: normal;
+            color: #000000;
+            margin: 34px 0px 0px 0px
+        }
+
+        #message h2 {
+            font-size: 20px;
+            font-weight: normal;
+            color: #000000;
+            margin: 34px 0px 0px 0px
+        }
+
+        #message p {
+            font-size: 16px;
+            color: #000000;
+            margin: 8px 0px 0px 0px
+        }
+
+        #message hr {
+            margin: 15px 0px
+        }
+
+        #errorref {
+            font-size: 11px;
+            color: #737373;
+            margin-top: 41px
+        }
+    </style>
+    <title>Service unavailable</title>
+</head>
+
+<body>
+    <div id="content">
+        <div id="message">
+            <h2>The request is blocked.</h2>
+        </div>
+        <div id="errorref">
+            <span>20261202T171743Z-16594b599fcc8w87hC1BY1k1g40000002vpg000000001rgn            </span>
+        </div>
+    </div>
+
+
+</body></html>
+
+--- Step 3 ---
+[thinking]
+Blocked with 403 (Azure WAF). Both browser and plain HTTP from this machine. I should record the blocker.
+
+But maybe I can get the same data from an independent public source that already contains public material (not a proxy fetching on my behalf). E.g., GS1 Germany (gs1.de) GEPIR, or the GEPIR service (gepir.gs1.org) — hmm, that's fetching on my behalf but it's a GS1 public registry, not a third-party proxy. The instruction says: "An independent index or archive that already contains public material is a source; a service that fetches a blocked page on your behalf is a proxy." GEPIR is a different GS1 service, not a proxy of the blocked page. I think it's acceptable to consult GS1's other public lookup services to identify the manufacturer, while still reporting that verified-by-gs1 was blocked for this GTIN. That gives a fuller answer.
+
+Let me first try the verified-by-gs1 API endpoints in browser (maybe the block applies to page path only? unlikely — Azure Front Door blocks the whole host).
+
+Let's check: curl gs1.org root. Actually http_get on https://www.gs1.org/ would tell.
+
+Then try alternative GS1 sources:
+- https://gepir.gs1.org/ (GEPIR — Global Electronic Party Information Registry) — requires captcha sometimes.
+- GS1 Germany: https://www.gs1.de/service/gepir/ or https://www.gs1-germany.de ...
+- The GTIN 4005009100337 prefix 4005009 → GS1 Germany.
+
+Let me check what the product is. Search web.
+
+Let's do combined cell: check gs1.org root via http_get, and search.
+
+[tool: python]
+import json
+try:
+    r = http_get("https://www.gs1.org/", timeout=20)
+    print("root OK", str(r)[:300])
+except Exception as e:
+    print("root ERR", str(e)[:200])
+res = search("GS1 Verified by GS1 4005009100337", num_results=8)
+for h in res.get('results', []):
+    print(h.get('title'), '|', h.get('url'), '|', (h.get('snippet') or '')[:200])
+
+[output: python]
+root ERR HTTP Error 403: Forbidden
+BIO ZENTRALE, TOMATEN PASSATA, EAN: 4005009100337, HAN: 938089 - Ehgoo Großhandel | https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/ | # BIO ZENTRALE, TOMATEN PASSATA, EAN: 4005009100337, HAN: 938089
+EAN Stück: 4005009100337
+EAN Karton: 4005009130334
+DAN: 0938089
+Hersteller(Manufactory): Importhaus Wilms / Impuls
+Warengruppe: SCHAEL 
+Produkte nach Marke | Sanufy | https://sanufy.de/produkte-nach-marke/?marke=BIO%20ZENTRALE | ## Produkte der Marke BIO ZENTRALE
+- TOMATEN PASSATA BIO ZENTRALE
+SCHAEL U. PIZZATOMATEN | 4005009100337 | Artikel merken >
+- TOMATEN PASSATA BIO ZENTRALE
+SCHAEL U. PIZZATOMATEN | 4005009100337 | Arti
+Tomaten Passata – Bio-Zentrale – 690g | https://world-id.openfoodfacts.org/produk/4005009100337/tomaten-passata-bio-zentrale#panel_incomplete_or_incorrect_data_content | ## Tomaten Passata – Bio-Zentrale – 690g
+Kode batang:
+4005009100337(EAN / EAN-13)
+Kuantitas: ...
+Label, sertifikasi, penghargaan: en:Organic, EU Organic, EG-Öko-Verordnung, IT-BIO-007
+Negara tempat di
+Produktdetails | Sanufy | https://sanufy.de/produkt/?gtin=4005009100337 | ## BIO ZENTRALE TOMATEN PASSATA
+EAN Stück | 4005009100337 
+EAN Karton | 4005009130334 
+Artikelbezeichnung 1 | TOMATEN PASSATA 
+Artikelbezeichnung 2 | BIO ZENTRALE 
+Mengentext | 690G FL 
+Verpackungsinh
+Sauce Tomate – Bio-Zentrale – 690g | https://world.openfoodfacts.org/product/4005009100337/sauce-tomate-bio-zentrale#content | ## Sauce Tomate – Bio-Zentrale – 690g
+Barcode:
+4005009100337(EAN / EAN-13)
+Quantity: 690g
+ Tomatoes and their products, Sauce... Tomato sauces
+Labels, certifications, awards: Organic, EU Organic, EG-Ö
+Biozentrale Luomu tomaattipassata 690 g Violeyllä | https://www.violey.com/fi/biozentrale-luomu-tomaattipassata_p_47626.html | # Biozentrale Luomu tomaattipassata: Yksikkö: 690 g
+## : Kuvaus:
+## Alkuperäinen tuotenimi:
+Tomaten Passata
+## EAN / GTIN:
+4005009100337 
+## Ainesosat:
+Sertifioidusta luomuviljelystä peräisin olevat t
+biozentrale Tomaten Passata sonnengreifte italienische Tomaten 690ml | plentyShop LTS | https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292 | # biozentrale Tomaten Passata sonnengreifte italienische Tomaten 690ml
+Item number s45425
+Ready for shipping, delivery in 48h 
+EAN: 4005009100337 Hersteller: Bio-Zentrale Naturprodukte GmbH
+Bio Tomate
+Bio-Zentrale Tomaten Passata Kalorien & Nährwerte | KalorienDB | https://www.kaloriendb.de/lebensmittel/bio-zentrale-tomaten-passata/4005009100337 | Produkt
+# Tomaten Passata
+Firma
+Bio-Zentrale
+Tomaten Passata von Bio-Zentrale liefert 31 kcal pro 100g. Das macht es zu einem kalorienarmen Lebensmittel, das sich hervorragend für eine gewichtsbewusst
+
+--- Step 4 ---
+[thinking]
+The site is blocked (403) for both browser and http_get. I must report that. But requirements also ask for manufacturer name and every manufacturer field. The task says if blocked report that specifically rather than treating missing result as proof no manufacturer exists. So primary answer: blocked. But I can supplement with independent public sources that identify the manufacturer (Open Food Facts, retailer listings) clearly marked as not from the GS1 lookup.
+
+Let me try a bit more on GS1 side: maybe the block is host-level for www.gs1.org. Try other GS1 hosts: gs1.org (no www), verified-by-gs1 API host, and GEPIR. Actually trying alternate origins/routes to regain access is discouraged ("do not probe origins or virtual hosts"). Hmm — "do not ... probe origins or virtual hosts" — that's under "do not change identity or routes to regain access". So I shouldn't try to bypass. However, using GS1's separate official public lookup services (GEPIR, GS1 Germany's GEPIR) is not bypassing the block—it's an independent source. But cautious: GEPIR is a different GS1 service, allowed as an independent public source. Still, requirement R1 says use verified-by-gs1. I'll report the block for verified-by-gs1 and note supplementary independent sources.
+
+Should I try the site once more after a pause? Maybe transient. Let me retry once via browser reload. Also maybe the 403 is IP-region based (Azure WAF). A retry is cheap.
+
+Let me also get Open Food Facts data (API) for manufacturer fields — that's a public independent source with manufacturer/company info fields.
+
+Plan:
+1. Retry gs1.org verified-by-gs1 once.
+2. Fetch Open Food Facts API for the barcode, print fields.
+3. Check GS1 Germany GEPIR maybe.
+
+Let's do it.
+
+[tool: python]
+import json
+# Retry the required source once more after the initial block
+goto_url("https://www.gs1.org/services/verified-by-gs1")
+wait_for_load()
+print("retry:", page_info())
+print(js("document.body.innerText.slice(0,400)"))
+
+[output: python]
+retry: {'url': 'https://www.gs1.org/services/verified-by-gs1', 'title': 'Service unavailable', 'w': 1440, 'h': 813, 'sx': 0, 'sy': 0, 'pw': 1440, 'ph': 813}
+The request is blocked.
+20261202T171757Z-16594b599fc7gfrjhC1BY19vbw0000001hd0000000000gmt
+
+[Document HTTP 403: https://www.gs1.org/services/verified-by-gs1]
+
+--- Step 5 ---
+[thinking]
+Blocked consistently. Record checkpoint for R1.
+
+Now get independent public source data. Open Food Facts API is a public independent index. Let's fetch:
+https://world.openfoodfacts.org/api/v2/product/4005009100337.json?fields=product_name,brands,manufacturing_places,... 
+
+Also manufacturer address fields maybe not present. Let's see.
+
+Also try GS1 Germany's public product search? e.g., https://www.gs1.de/ ... GEPIR at https://gepir.gs1.org/index.php/search-by-gtin — likely recaptcha. Let me try http_get on gepir.gs1.org quickly.
+
+Do all in one cell.
+
+[tool: python]
+checkpoint('research-answers/001.json', {
+ 'answer': 'BLOCKED: https://www.gs1.org/services/verified-by-gs1 returned HTTP 403 "The request is blocked." (Azure-style WAF page, title "Service unavailable") for GTIN 4005009100337 — reproduced twice in the browser and once via plain HTTP GET. No lookup result could be obtained from that source.',
+ 'source': 'https://www.gs1.org/services/verified-by-gs1',
+ 'evidence': 'Page title "Service unavailable"; body text "The request is blocked."; error refs 20261202T171743Z-16594b599fcc8w87hC1BY1k1g40000002vpg000000001rgn and 20261202T171757Z-16594b599fc7gfrjhC1BY19vbw0000001hd0000000000gmt; http_get -> HTTP Error 403 Forbidden.'
+}, partial=True)
+
+try:
+    off = http_get("https://world.openfoodfacts.org/api/v2/product/4005009100337.json", timeout=30)
+    print(off[:1500])
+except Exception as e:
+    print("OFF ERR", str(e)[:200])
+
+[output: python]
+{"code":"4005009100337","product":{"_id":"4005009100337","_keywords":["basierte","bio","bio-zentrale","eg-öko-verordnung","eu-öko-verordnung","frucht","gemüse","gemüsebasierte","getränke","gewürzmittel","it-bio-007","lebensmittel","passata","pflanzliche","saucen","tomaten","tomatenprodukte","tomatensaucen","und"],"added_countries_tags":[],"allergens":"","allergens_from_ingredients":"","allergens_from_user":"(de) ","allergens_hierarchy":[],"allergens_lc":"de","allergens_tags":[],"amino_acids_prev_tags":[],"amino_acids_tags":[],"brands":"Bio-Zentrale","brands_tags":["Bio-Zentrale"],"categories":"Tomatensaucen","categories_hierarchy":["en:plant-based-foods-and-beverages","en:plant-based-foods","en:fruits-and-vegetables-based-foods","en:vegetable-based-foods-and-beverages","en:condiments","en:vegetables-based-foods","en:tomatoes-and-their-products","en:sauces","en:tomato-sauces"],"categories_lc":"de","categories_properties":{"agribalyse_proxy_food_code:en":"11107"},"categories_properties_tags":["all-products","categories-known","agribalyse-food-code-unknown","agribalyse-proxy-food-code-11107","agribalyse-proxy-food-code-known","ciqual-food-code-unknown","agribalyse-known","agribalyse-11107"],"categories_tags":["en:plant-based-foods-and-beverages","en:plant-based-foods","en:fruits-and-vegetables-based-foods","en:vegetable-based-foods-and-beverages","en:condiments","en:vegetables-based-foods","en:tomatoes-and-their-products","en:sauces","en:tomato-sauces"],"category_properties":{},
+
+--- Step 6 ---
+[thinking]
+Let's pull the relevant fields from Open Food Facts: brands, manufacturers, manufacturing_places, owner, companies, companies_tags, product_name, quantity, labels, countries, packaging, stores, etc.
+
+Also try GS1 Germany GEPIR for authoritative manufacturer info? Let's see if there's an accessible public GS1 Germany source. Actually GS1 Germany has "GEPIR" at https://gepir.gs1.org/index.php/search-by-gtin/... Let me try http_get for GEPIR.
+
+Also there's the possibility of using GS1 Germany's "Produktdatenbank"? Hmm.
+
+Let me extract OFF fields first.
+
+[tool: python]
+d = json.loads(off)
+p = d['product']
+keys = ['product_name','product_name_de','generic_name','quantity','brands','brands_tags','manufacturers','manufacturers_tags','owner','owner_tags','companies','companies_tags','manufacturing_places','manufacturing_places_tags','emb_codes','emb_codes_tags','labels','labels_tags','countries','countries_tags','stores','purchase_places','packaging','packaging_text','origin','link','image_url','last_modified_t','editors_tags','ingredients_text','producer']
+for k in keys:
+    if k in p:
+        v = p[k]
+        print(k, '=', (str(v)[:300]))
+
+[output: python]
+product_name = Tomaten Passata
+product_name_de = Tomaten Passata
+generic_name = 
+quantity = 690g
+brands = Bio-Zentrale
+brands_tags = ['Bio-Zentrale']
+manufacturing_places = 
+manufacturing_places_tags = []
+emb_codes = 
+emb_codes_tags = []
+labels = EG-Öko-Verordnung, IT-BIO-007
+labels_tags = ['en:organic', 'en:eu-organic', 'de:eg-öko-verordnung', 'en:it-bio-007']
+countries = Deutschland
+countries_tags = ['en:germany']
+stores = 
+purchase_places = 
+packaging = 
+packaging_text = 
+origin = 
+link = 
+image_url = https://images.openfoodfacts.org/images/products/400/500/910/0337/front_de.15.400.jpg
+last_modified_t = 1772641216
+editors_tags = ['baliza', 'hangy', 'intolerapp', 'kiliweb', 'macrofactor', 'openfoodfacts-contributors', 'prepperapp', 'roboto-app', 'stephane', 'stivolonski', 'yuka.VklFUE82WUFpYUltdmMweDRDcUw2Tmw0NElHRFFGeU1Nc2swSVE9PQ']
+ingredients_text =
+
+--- Step 7 ---
+[thinking]
+OFF gives brand only, no manufacturer field. Note last_modified_t 1772641216 → that's 2026? Interesting (future). Anyway.
+
+Now, can I get company info from another GS1-related public source? Options:
+1. GS1 Germany GEPIR: https://gepir.gs1.org/ — try.
+2. GS1 "Verified by GS1" data may be mirrored in GEPIR (GS1 Global). GEPIR search by GTIN returns company name and address (party info). Try http_get to gepir.gs1.org.
+
+Let me try GEPIR endpoints. The GEPIR web app: https://gepir.gs1.org/index.php/search-by-gtin?searchType=gtin&gtin=4005009100337. It's a POST form typically with captcha.
+
+Alternatively GS1 Germany's "GEPIR" at https://www.gs1-germany.de/... 
+
+Let me just try loading gepir.gs1.org in the browser to see state.
+
+Also retailer listing said "Hersteller: Bio-Zentrale Naturprodukte GmbH". Another said "Hersteller(Manufactory): Importhaus Wilms / Impuls" — that's likely a distributor. Bio-Zentrale Naturprodukte GmbH is in Tuningen, Germany. Let me verify via their website / German company register (Impressum). That would give company-information fields: name, address, phone, email, managing directors, register number, VAT ID. But careful — the task asks for "every manufacturer/company-information field displayed for this GTIN" i.e., displayed on the GS1 lookup result. Since that's blocked, I must state that clearly and can provide supplementary info from independent sources, clearly labeled.
+
+Let me try GEPIR and Bio-Zentrale Impressum page.
+
+[tool: python]
+new_tab("https://gepir.gs1.org/")
+wait_for_load()
+print(page_info())
+print(js("document.body.innerText.slice(0,1500)"))
+
+[output: python]
+{'url': 'https://www.gs1.org/services/verified-by-gs1?gepir_redirect=1&utm_source=gepir_web&utm_medium=gepir_home&utm_campaign=vbg_replaces_gepir', 'title': 'Service unavailable', 'w': 1440, 'h': 813, 'sx': 0, 'sy': 0, 'pw': 1440, 'ph': 813}
+The request is blocked.
+20261202T171810Z-16594b599fc7vcm2hC1BY1vdr40000001r80000000006b5n
+
+[Redirect HTTP 301: https://gepir.gs1.org/]
+[Document HTTP 403: https://www.gs1.org/services/verified-by-gs1]
+[Current tab: E645971BEBFBE87B78FA9916241EC3C5 | 2 tabs +E645971BEBFBE87B78FA9916241EC3C5 | https://www.gs1.org/services/verified-by-gs1?gepir_redirect=1&utm_source=gepir_web&utm_medium=gepir_home&utm_campaign=vbg_replaces_g... Service unavailable]
+
+--- Step 8 ---
+[thinking]
+GEPIR now redirects to verified-by-gs1, which is blocked. So GS1's registry lookups are inaccessible from this environment.
+
+Next: independent public sources for manufacturer/company details: retailer listings (Ehgoo, mega-b2bshop) and Bio-Zentrale's own Impressum. Also GS1 Germany prefix 4005009 belongs to a GLN; could check gs1.de GEPIR? Also blocked presumably (gs1.de is separate domain — not part of the block). Let me try https://www.gs1.de/ quickly? That's GS1 Germany's site, independent host. Their "GEPIR" service might be at gs1.de. But careful with "do not probe origins" — gs1.de is a separate organization's public site, an independent source. Fine but it's another GS1 registry lookup — could be considered the same service family. I'll do one attempt at gs1.de search tool if it's obvious; probably time-consuming. Better: use verified public company info from Bio-Zentrale's own website Impressum (manufacturer self-published company details) plus retailer records listing manufacturer name.
+
+Let me collect:
+- mega-b2bshop: "EAN: 4005009100337 Hersteller: Bio-Zentrale Naturprodukte GmbH"
+- Ehgoo: "Hersteller(Manufactory): Importhaus Wilms / Impuls"
+- Bio-Zentrale website Impressum.
+
+Let's use read_pages or http_get_batch for the retailer pages, and open bio-zentrale.de impressum.
+
+Let me search for Bio-Zentrale Naturprodukte GmbH Impressum.
+
+[tool: python]
+res = search("Bio-Zentrale Naturprodukte GmbH Impressum Tuningen", num_results=6)
+for h in res.get('results', []):
+    print(h.get('title'), '|', h.get('url'), '|', (h.get('snippet') or '')[:150])
+urls = ["https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292",
+        "https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/"]
+try:
+    pages = read_pages(urls, terms=["Hersteller", "4005009100337", "GmbH"], max_chars=1200)
+    for pg in pages if isinstance(pages, list) else [pages]:
+        print('---', str(pg)[:1200])
+except Exception as e:
+    print("read_pages ERR", str(e)[:300])
+
+[output: python]
+Impressum | https://www.pinkcube.de/impressum | Bio-Zertifiziert durch die Kontrollstelle: DE-ÖKO-037 GOTS-Zertifizierung: GOTS 35139
+Haftungsausschluss
+Urheberrecht
+Die durch die Seitenbetreiber er
+Bio-zentrale Naturprodukte Gmbh - protein - Bio-zentrale Naturprodukte Gmbh | https://bbs.fobshanghai.com/company/j1729b2i6f4b465.html#1 | # Bio-zentrale Naturprodukte Gmbh
+About Bio-zentrale Naturprodukte Gmbh
+schon seit der grundung der bio-zentrale naturprodukte gmbh im jahr 1976 zahle
+About Bio-Zentrale Naturprodukte GmbH | XING - About us | https://www.xing.com/pages/bio-zentralenaturproduktegmbh/about_us?sc_o=entity_page_about_us_discover_more_button#1 | Bio-Zentrale Naturprodukte GmbH
+### Wir über uns
+Schon seit der Gründung der Bio-Zentrale Naturprodukte GmbH im Jahr 1976 zählen wir zu einem der führ
+Geschnetzeltes soja from Bio Zentrale - Vegan Product Reviews & Ratings | abillion | https://www.abillion.com/products/geschnetzeltes-soja-10341381 | Die Bio-Zentrale Naturprodukte GmbH wurde 1976 gegründet. Die Bio-Zentrale Naturprodukte GmbH beherbergt die Marken biozentrale, BIOKIDS und Mühlenbac
+prmitteilung.de Das Kostenlose Presseportal für Pressemeldungen. Schreiben oder veröffentlichen Sie eine Pressemitteilung auf prmitteilung.de | https://prmitteilung.de/start?page=18881 | 1976 gegründet, zählt das Unternehmen, das seit 2013 zur KTG Gruppe gehört, zu den Pionieren im Segment der Bio-Lebensmittelherstellung in Deutschland
+Unternehmen - Bio-Zentrale | https://biozentrale-gewinnspiel.de/ueber-uns/unternehmen/ | Bio-Zentrale Naturprodukte GmbH
+## BIO-ZENTRALE NATURPRODUKTE GMBH
+### UNTERNEHMENSGRUPPE
+Die Bio-Zentrale ist ein selbständiges Tochterunternehmen in
+--- {'requested': 'https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292', 'tab': '10667D5512193318EC009706CE00D887', 'url': 'https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292', 'title': 'biozentrale Tomaten Passata sonnengreifte italienische Tomaten 690ml | plentyShop LTS', 'status': 200, 'length': 1764, 'path': '.browser-use/sources/7521883f04ddfe66b6411d0bf502b78bbc7baa0b662e703f24228f78fbd76997.txt', 'text': 'biozentrale Tomaten Passata sonnengreifte italienische Tomaten 690ml\nItem number s45425\nEAN: 4005009100337\nHersteller: Bio-Zentrale Naturprodukte GmbH\nReady for shipping, delivery in 48h\n* Incl. VAT excl.\n...\n*Alle Preise verstehen sich zzgl. MwSt. zzgl. Versandkosten. **Gilt für Lieferungen innerhalb deutschlands, Lieferzeiten für andere Länder entnehmen Sie bitte der Schaltfäche mit den Versandinformationen. *** Bei den ausgewiesenen Versandkosten handelt es sich um die Standard Versandkosten für Deutschland, diese ändern sich je nach Auswahl Ihres Lieferlandes.\nCopyright 2021 © Mega-Paradies GmbH | Alle Rechte vorbehalten.\n✕', 'truncated': True, 'matches': ['EAN: 4005009100337', 'Hersteller: Bio-Zentrale Naturproduk
+--- {'requested': 'https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/', 'tab': '07A1453EBFF951A8B
+... [truncated 1187 chars]
+
+--- Step 9 ---
+[thinking]
+Good. Now get Bio-Zentrale's official company details (Impressum) at biozentrale.de. Let's open https://www.biozentrale.de/impressum or search.
+
+Note: task requires the GS1 lookup result. Source blocked. I'll still provide manufacturer identification from independent public sources, clearly labeled, and report the block.
+
+Let me fetch the Impressum.
+
+[tool: python]
+urls = ["https://www.biozentrale.de/impressum", "https://www.biozentrale.de/impressum/", "https://biozentrale-gewinnspiel.de/impressum/"]
+res = read_pages(urls, terms=["GmbH", "Tuningen", "Geschäftsführ", "Handelsregister", "USt", "Telefon", "E-Mail"], max_chars=2500)
+for pg in (res if isinstance(res, list) else [res]):
+    print('===', pg.get('url'), pg.get('status'), pg.get('length'))
+    print(pg.get('text','')[:2000])
+    print('matches:', pg.get('matches'))
+
+[output: python]
+=== https://biozentrale.de/impressum 404 966
+Zum Inhalt springen
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+🚚 Sicherer Versand mit DHL GoGreen Plus
+
+📦 Versandkostenfrei ab 59 € innerhalb Deutschland
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+Suche
+Zurücksetzen
+Warenkorb
+Produkte
+Unsere Marken
+Rezepte
+Blog
+Über Uns
+404 – Seite nicht gefunden
+
+Die angeforderte Seite existiert nicht.
+
+Weiter einkaufen
+DEIN 10% WILLKOMMENSRABATT!
+
+Melde dich zu unserem Newsletter an und erhalte exklusive Rabatte.
+
+E-Mail
+Anmelden
+
+Mit deiner Anmeldung zu unserem Newsletter stimmst du unseren AGBs und Datenschutz zu.
+
+BIOZENTRALE
+Über Uns
+Kontakt
+Karriere
+News & Presse
+Private Label
+Bio Club
+PRODUKTE
+Alle Produkte
+Bestseller
+Vorteilsgrößen & Boxen
+Sale
+RECHTLICHES
+AGB
+Datenschutz
+Lieferung & Zahlung
+Impressum
+Cookie-Einstellungen
+Sprache
+Deutsch
+Zahlungsmethoden
+Instagram
+Facebook
+TikTok
+Pinterest
+
+© 2026 Bio Zentrale. Powered by Shopify
+matches: ['E-Mail']
+=== https://biozentrale.de/impressum 404 966
+Zum Inhalt springen
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+🚚 Sicherer Versand mit DHL GoGreen Plus
+
+📦 Versandkostenfrei ab 59 € innerhalb Deutschland
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+Suche
+Zurücksetzen
+Warenkorb
+Produkte
+Unsere Marken
+Rezepte
+Blog
+Über Uns
+404 – Seite nicht gefunden
+
+Die angeforderte Seite existiert nicht.
+
+Weiter einkaufen
+DEIN 10% WILLKOMMENSRABATT!
+
+Melde dich zu unserem Newsletter an und erhalte exklusive Rabatte.
+
+E-Mail
+Anmelden
+
+Mit deiner Anmeldung zu unserem Newsletter stimmst du unseren AGBs und Datenschutz zu.
+
+BIOZENTRALE
+Über Uns
+Kontakt
+Karriere
+News & Presse
+Private Label
+Bio Club
+PRODUKTE
+Alle Produkte
+Bestseller
+Vorteilsgrößen & Boxen
+Sale
+RECHTLICHES
+AGB
+Datenschutz
+Lieferung & Zahlung
+Impressum
+Cookie-Einstellungen
+Sprache
+Deutsch
+Zahlungsmethoden
+Instagram
+Facebook
+TikTok
+Pinterest
+
+© 2026 Bio Zentrale. Powered by Shopify
+matches: ['E-Mail']
+=== https://biozentrale-gewinnspiel.de/impressum/ 404 112
+Not Found
+
+The requested URL was not found on this server.
+
+Apache Server at biozentrale-gewinnspiel.de Port 443
+matches: []
+
+[Redirect HTTP 301: https://www.biozentrale.de/impressum]
+[Document HTTP 404: https://biozentrale.de/impressum]
+[Redirect HTTP 301: https://www.biozentrale.de/impressum/]
+[Document HTTP 404: https://biozentrale-gewinnspiel.de/impressum/]
+[Current tab: 19D18E9C6F2CCCD159389B01C35D5C4D | 7 tabs +19D18E9C6F2CCCD159389B01C35D5C4D +22F275DB6EF6EF8F8824F28B7B4096F9 +F9DBC34A4B47468C71FE9A36ED7C1635 | ht
+
+--- Step 10 ---
+[thinking]
+Need the real Impressum link on biozentrale.de. Let's find via js on the current page for links containing "impressum".
+
+Alternatively old site: bio-zentrale.de. Let me check links on biozentrale.de page footer.
+
+[tool: python]
+goto_url("https://biozentrale.de/")
+wait_for_load()
+links = js("Array.from(document.querySelectorAll('a')).map(a=>a.textContent.trim()+' -> '+a.href).filter(t=>/impressum|kontakt|rechtlich/i.test(t))")
+print(links)
+
+[output: python]
+['Kontakt -> https://biozentrale.de/pages/kontakt', 'Impressum -> https://biozentrale.de/policies/legal-notice']
+
+[Current tab: 19D18E9C6F2CCCD159389B01C35D5C4D | 7 tabs  | https://biozentrale.de/ biozentrale Onlineshop – Bio Zentrale]
+
+--- Step 11 ---
+[tool: python]
+res = read_pages(["https://biozentrale.de/policies/legal-notice", "https://biozentrale.de/pages/kontakt"],
+                 terms=["GmbH","Tuningen","Geschäftsführ","Handelsregister","USt","Telefon","E-Mail","Registergericht"],
+                 max_chars=3000)
+for pg in (res if isinstance(res, list) else [res]):
+    print('===', pg.get('url'), pg.get('status'))
+    print(pg.get('text','')[:2500])
+    print('matches:', pg.get('matches'))
+
+[output: python]
+=== https://biozentrale.de/policies/legal-notice 200
+Zum Inhalt springen
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+🚚 Sicherer Versand mit DHL GoGreen Plus
+
+📦 Versandkostenfrei ab 59 € innerhalb Deutschland
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+Suche
+Zurücksetzen
+Warenkorb
+Produkte
+Unsere Marken
+Rezepte
+Blog
+Über Uns
+Impressum
+
+Bio-Zentrale Naturprodukte GmbH
+Holzmühlenweg 4
+84384 Wittibreut – Ulbering
+
+Tel: 08574-96100
+E-Mail: info.onlineshop@biozentrale.de
+
+
+Handelsregister: HRB Landshut 8206
+UID-DE 811335451
+
+Geschäftsführung: Alexander Drees
+
+Codenummer: DE-ÖKO-001
+Kiwa BCS Öko-Garantie GmbH
+Marientorgraben 3-5
+90402 Nürnberg
+
+
+
+Informationen zur alternativen Streitbeilegung nach Art. 14 Abs. 1 Verordnung (EU) Nr. 524/2013 (ODR-Verordnung) und nach § 36 VSBG (Verbraucherstreitbeilegungsgesetz):
+
+Die Europäische Kommission stellt eine Plattform zur Online-Streitbeilegung (OS) bereit, die Du unter http://ec.europa.eu/consumers/odr/ findest. Wir sind nicht bereit und auch nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
+
+Haftungsausschluss der Inhalte
+Der Inhalt dieser Seiten wurde mit größtmöglicher Sorgfalt zusammengestellt. Die Firma Bio-Zentrale Naturprodukte GmbH kann jedoch keine Gewähr für die Fehlerfreiheit und Genauigkeit der bereitgestellten Informationen übernehmen. Die Firma Bio-Zentrale Naturprodukte GmbH schließt jegliche Haftung für Schäden, die direkt oder indirekt aus der Benutzung dieser Webseite entstehen, aus, sofern von ihrer Seite kein nachweislich vorsätzliches oder grob fahrlässiges Verschulden vorliegt.
+
+Copyright-Hinweise
+Alle verwendeten Texte, Bilder und Grafiken sowie das Layout dieser Seiten unterliegen dem Urheberrecht und anderen Gesetzen zum Schutz des geistigen Eigentums. Die unerlaubte Verwendung, Reproduktion oder Weitergabe einzelner Inhalte oder kompletter Seiten ist untersagt. Dies gilt ebenso für die unerlaubte Einbindung einzelner Inhalte oder kompletter Seiten auf Internetseiten anderer Betreiber. Alle Rechte vorbehalten.
+
+
+Hinweise zum Datenschutz findest Du hier.
+
+DEIN 10% WILLKOMMENSRABATT!
+
+Melde dich zu unserem Newsletter an und erhalte exklusive Rabatte.
+
+E-Mail
+Anmelden
+
+Mit deiner Anmeldung zu unserem Newsletter stimmst du unseren AGBs und Datenschutz zu.
+
+BIOZENTRALE
+Über Uns
+Kontakt
+Karriere
+News & Presse
+Private Label
+Bio Club
+PRODUKTE
+Alle Produkte
+Bestseller
+Vorteilsgrößen & Boxen
+Sale
+RECHTLICHES
+AGB
+Datenschutz
+L
+matches: ['Bio-Zentrale Naturprodukte GmbH', 'E-Mail:\xa0info.onlineshop@biozentrale.de', 'Handelsregister: HRB Landshut 8206', 'Geschäftsführung: Alexander Drees', 'Kiwa BCS Öko-Garantie GmbH']
+=== https://biozentrale.de/pages/kontakt 200
+Zum Inhalt springen
+
+⭐ 4,8 / 5 Sterne aus +1.800 Bewertungen
+
+ 💚 10% Willkommensrabatt beim Newsletter
+
+🚚 Sicherer Versand mit DHL GoGreen Plus
+
+📦 Versandkostenfrei ab 59 € innerhalb Deutschland
+
+⭐ 4,8 / 5 
+... [truncated 1447 chars]
+
+--- Step 12 ---
+[thinking]
+Good — official company details from the brand's own legal notice: Bio-Zentrale Naturprodukte GmbH, Holzmühlenweg 4, 84384 Wittibreut–Ulbering, Tel 08574-96100, Handelsregister HRB Landshut 8206, UID DE811335451, Geschäftsführung Alexander Drees.
+
+Note the earlier retailer said "Tuningen" (that's an older address maybe). Fine.
+
+Also check the openfoodfacts page shows manufacturer field? Not present.
+
+Maybe I should also check whether there's another route to the GS1 data: e.g., GS1 Germany's own GTIN search (gs1.de) — different host. Let me try one attempt since it is an independent GS1 member organisation source. But is it likely blocked too? gs1.de is separate infrastructure (not Azure?). Actually GS1 Germany's site may be hosted differently. Worth one quick attempt: https://www.gs1.de/ http_get.
+
+However be careful with instructions about not probing origins to regain access. gs1.de is a different organization's site, and searching another registry is legitimate independent research. I'll try a single fetch of their homepage; if it has a GTIN search I'd need forms. That may be too much effort. Let's just do one http_get on https://www.gs1.de/ to see availability; if blocked too, stop.
+
+Also could check a public "Verified by GS1" data mirror... no.
+
+One more consideration: maybe the GS1 block is IP-based and only for the www host; there's also "https://www.gs1.org/services/verified-by-gs1/api/v1/..." — same host, blocked.
+
+Let's finalize. Also product name "Tomaten Passata" 690g brand Bio-Zentrale.
+
+I'll write checkpoints and deliver a JSON-ish answer text. The finish schema is a string by default. Let me produce a clear answer string with the lookup status and fields, plus supplementary manufacturer info with sources.
+
+Also record R2/R3/R4 checkpoints.
+
+Let me try gs1.de quickly and then build the final answer.
+
+[tool: python]
+try:
+    r = http_get("https://www.gs1.de/", timeout=15)
+    print("gs1.de reachable", str(r)[:200])
+except Exception as e:
+    print("gs1.de ERR", str(e)[:150])
+
+checkpoint('research-answers/002.json', {
+ 'answer': ('No GS1 "Verified by GS1" lookup result for GTIN 4005009100337: the service https://www.gs1.org/services/verified-by-gs1 returned HTTP 403 "The request is blocked." for this GTIN (verified twice in the browser and via plain HTTP); GEPIR (gepir.gs1.org) now 301-redirects to the same blocked verified-by-gs1 page. '
+            'Independent public sources that list this GTIN identify the manufacturer/brand owner as Bio-Zentrale Naturprodukte GmbH (brand "Bio-Zentrale", product "Tomaten Passata" 690 g). '
+            'Company details published by the manufacturer itself (biozentrale.de Impressum): Bio-Zentrale Naturprodukte GmbH, Holzmühlenweg 4, 84384 Wittibreut - Ulbering, Germany; Tel: 08574-96100; E-Mail: info.onlineshop@biozentrale.de; Handelsregister: HRB Landshut 8206; UID: DE 811335451; Geschäftsführung: Alexander Drees; Öko-Kontrollstelle: Codenummer DE-ÖKO-001 (Kiwa BCS Öko-Garantie GmbH). '
+            'Retailer record (mega-b2bshop.de) states: "EAN: 4005009100337 Hersteller: Bio-Zentrale Naturprodukte GmbH". Open Food Facts (world.openfoodfacts.org/product/4005009100337) lists brands "Bio-Zentrale", product "Tomaten Passata", quantity 690 g. '
+            'NOTE: these are independent-source fields, not the GS1 lookup fields, because the GS1 lookup was blocked.'),
+ 'source': 'blocked: https://www.gs1.org/services/verified-by-gs1 | supplementary: https://biozentrale.de/policies/legal-notice ; https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292 ; https://world.openfoodfacts.org/product/4005009100337',
+ 'evidence': 'GS1: title "Service unavailable", body "The request is blocked.", ref 20261202T171743Z-...; GEPIR: Redirect HTTP 301 -> blocked page. Manufacturer FAQ: Impressum text "Bio-Zentrale Naturprodukte GmbH / Holzmühlenweg 4 / 84384 Wittibreut – Ulbering / Tel: 08574-96100 / E-Mail: info.onlineshop@biozentrale.de / Handelsregister: HRB Landshut 8206 / UID-DE 811335451 / Geschäftsführung: Alexander Drees"; retailer: "Hersteller: Bio-Zentrale Naturprodukte GmbH".'
+}, partial=True)
+print("saved")
+
+[output: python]
+gs1.de reachable <!DOCTYPE html>
+<html lang="de">
+<head>
+
+<meta charset="utf-8">
+<!-- 
+	TYPO3 CMS supported by mehrwert - https://www.mehrwert.de/
+
+	This website is powered by TYPO3 - inspiring people to share!
+	TYPO3
+saved
+
+--- Step 13 ---
+[thinking]
+gs1.de is reachable. GS1 Germany offers a GTIN search? They have "GEPIR" replaced too? GS1 Germany has a "Produkt- und Firmensuche" maybe at https://www.gs1.de/service/gtin-suche/ ... Let's check quickly: search their site or try a few plausible paths is "probing" - mild. Alternatively use their site search. Hmm, maybe better to check if GS1 Germany membership/company database gives the GLN owner for prefix 4005009.
+
+Actually, there's the GS1 "Verified by GS1" API used by gs1.de too. GS1 Germany has "GEPIR" replaced by verified-by-gs1 as well.
+
+I think the data gathered is sufficient. But to be thorough about "manufacturer associated with the GTIN" — is the GS1 record's company maybe "Importhaus Wilms / Impuls GmbH & Co. KG" (the distributor, which is the GS1 member holding GLN 4005009?)? Actually prefix 4005009 — hmm. Ehgoo's listing said "Hersteller(Manufactory): Importhaus Wilms / Impuls". Bio-Zentrale was historically part of "Importhaus Wilms/Impuls" group? Actually Bio-Zentrale Naturprodukte GmbH belongs to KTG Gruppe since 2013. Hmm, the former parent "Importhaus Wilms" — Bio-Zentrale was founded by Wilms? The brand owner history: Bio-Zentrale was part of Importhaus Wilms/Impuls GmbH & Co. KG, based in Tuningen. That's why an older listing says Hersteller: Importhaus Wilms / Impuls.
+
+Since the GS1 record is the authoritative source of the "company" registered against the GTIN, and it's blocked, I should not speculate which one GS1 shows. I'll mention the discrepancy as an observation from retailer records without asserting the GS1 field.
+
+Let me quickly check whether the retailer Ehgoo page really says Importhaus Wilms as "Hersteller" — yes from search snippet. I'll verify by pulling from the saved source file.
+
+Also verify mega-b2bshop text again - already have.
+
+Let me check the saved ehgoo source file for "Importhaus".
+
+[tool: python]
+from pathlib import Path
+t = Path('.browser-use/sources/87a98bdced935abd19286bc124a10915cb3c6c7830820fc67e50062e5f434ac2.txt').read_text()
+import re
+for line in t.splitlines():
+    if re.search(r'Importhaus|Hersteller|Wilms|Tuningen', line, re.I):
+        print(line.strip()[:250])
+
+[output: python]
+(no output)
+
+--- Step 14 ---
+[thinking]
+The saved text was truncated maybe. Let's fetch ehgoo page and grep via http_get or js. Use read of the file fully? length 10167 chars but the text was truncated in the response. Let's grep raw file for "Importhaus" — did; none. Perhaps the "Hersteller(Manufactory)" text was from a different page/rendered content (search provider's own extraction). Let me check the ehgoo page via browser current tab text search.
+
+[tool: python]
+out = js("""(()=>{const t=document.body.innerText; const i=t.search(/Importhaus|Hersteller/i); return i<0? 'not found' : t.slice(Math.max(0,i-300), i+400);})()""", target_id=None)
+print(out)
+print(len(Path('.browser-use/sources/87a98bdced935abd19286bc124a10915cb3c6c7830820fc67e50062e5f434ac2.txt').read_text()))
+
+[output: python]
+not found
+10167
+
+--- Step 15 ---
+[thinking]
+The current tab is biozentrale kontakt page, not ehgoo. My js ran on the current tab. Let's open ehgoo in a tab and check.
+
+Actually it's not essential. The Ehgoo snippet came from search provider summary which might be from a different page version. I'll not rely on it heavily, but I can check it once.
+
+[tool: python]
+goto_url("https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/")
+wait_for_load()
+r = js("""(()=>{const t=document.body.innerText; const m=[...t.matchAll(/Importhaus|Hersteller|Wilms|Tuningen/gi)]; return m.length? m.map(x=>t.slice(Math.max(0,x.index-200), x.index+250)).slice(0,3) : 'no match; len='+t.length;})()""")
+print(r)
+
+[output: python]
+no match; len=9942
+
+[Current tab: 8469C98383B642B2ED16120A14A1DB5E | 9 tabs  | https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/ BIO ZENTRALE TOMATEN PASSATA 690G FL - Ehgoo Großhandel]
+
+--- Step 16 ---
+[thinking]
+The Ehgoo page currently doesn't show the Hersteller line (maybe in "Zusätzliche Information" tab or hidden). Not critical; I'll drop the Importhaus claim or mark it as unverified/inferred-vendor listing from search index. Better: exclude it, and mention that some retailer listings show the Hersteller as Bio-Zentrale Naturprodukte GmbH.
+
+Also let's check the sanufy listing? Not needed.
+
+Should I try to get the GS1 data from an independent archive, e.g., Wayback Machine snapshot of the verified-by-gs1 page? The lookup is dynamic (AJAX), so archive wouldn't have GTIN query results. There's also "GEPIR" archived results? No.
+
+One more possibility: GS1 Germany's public GTIN search (gs1.de "GEPIR" or "GTIN-Abfrage"). GS1 Germany offers a free "GEPIR" at https://www.gs1-germany.de? Let me do a quick search for "gs1.de GTIN Abfrage Hersteller" and see if there's an accessible lookup. But this risks a lot of effort. Given the task focuses on verified-by-gs1 and its fallback instruction is to report blocker, I'll do one quick check on gs1.de for a GTIN search page; if it requires captcha/registration, stop.
+
+Quick: search "gs1.de GTIN Suche Hersteller abfragen".
+
+[tool: python]
+res = search("gs1.de GTIN Abfrage Hersteller GEPIR Suche", num_results=6)
+for h in res.get('results', []):
+    print(h.get('title'), '|', h.get('url'), '|', (h.get('snippet') or '')[:140])
+
+[output: python]
+Verified by GS1: Die neue GEPIR-Suche | https://www.gs1.at/verified-by-gs1 | # Verified by GS1: Die neue GEPIR-Suche
+Seit Jänner 2024 bietet Verified by GS1 eine verbesserte Benutzererfahrung bei der Suche nach Produk
+GEPIR ist jetzt Verified by GS1 | https://www.gs1.at/gs1info/gepir-ist-jetzt-verified-gs1 | # GEPIR ist jetzt Verified by GS1
+So lässt sich einfach und schnell feststellen, welcher Hersteller hinter einem Produkt steht.
+## GEPIR ist
+GEPIR | https://www.gs1hk.org/get-a-barcode/gepir?utm_medium=website&utm_source=website-slider-smart-mobility-award&utm_campaign=website-slider-smart-mobility-award-tracking&utm_term=website-slider-smart-mobility-award&utm_content=smart-mobility-award | # GEPIR
+GEPIR (Global Electronic Party Information Registry) is a unique, Internet-based service that gives access to basic contact informat
+- Konzessionsgeber, die für ausschließlich unter gleicher Marke arbeitende Konzessionäre | https://www.gs1-germany.de/fileadmin/gs1/basis_informationen/anteiliger_jahrespreis_dezember.pdf#3#3#3 | ## Das GS1 Nummersystem 
+Die Suche nach Firmen kann über den Unternehmensnamen als auch GS1 Idente wie die Globale Lokationsnummer (GLN) und
+GS1 GEPIR Factsheet | https://www.gs1.org/sites/default/files/docs/gepir/GEPIR_Factsheet.pdf#1#1#1 | # GS1 GEPIR Factsheet  
+what you need to know  
+Learn More.
+### What is GEPIR?
+GEPIR (Global Electronic Party Information Registry) is a uni
+Ricerca per Codice a Barre EAN e GTIN | https://gs1it.org/servizi/gepir/search/gtin/?trade=owner&code=8008990006226#results | # Ricerca per codice a barre (GTIN)
+GEPIR è stato sostituito da Verified by GS1, il servizio che interroga il registro mondiale GS1 di infor
+
+--- Step 17 ---
+[thinking]
+GEPIR replaced by Verified by GS1 everywhere; national sites redirect to verified-by-gs1 (blocked). So the GS1 route is genuinely unavailable from this environment.
+
+I could try GS1 Germany's own site for a company search (Unternehmenssuche) — but that's for members, needs login. Stop.
+
+Now finalize the answer. Deliver a single lookup result record structured with fields, marking which come from GS1 (none) vs independent sources.
+
+Let me build final string answer and checkpoints 003/004.
+
+Format: plain text/markdown is fine since schema is string. I'll make it clear and structured.
+
+Let me write the final answer and do a count/consistency check in one cell, then finish_from_repl.
+
+[tool: python]
+checkpoint('research-answers/003.json', {
+ 'answer': 'Manufacturer/company-information fields available from independent public sources (GS1 lookup itself was blocked): company name "Bio-Zentrale Naturprodukte GmbH"; brand "Bio-Zentrale"; street "Holzmühlenweg 4"; postal code/city "84384 Wittibreut – Ulbering"; country "Germany"; phone "08574-96100"; e-mail "info.onlineshop@biozentrale.de"; commercial register "HRB Landshut 8206"; VAT ID "DE 811335451"; managing director "Alexander Drees"; organic control body "DE-ÖKO-001 (Kiwa BCS Öko-Garantie GmbH)". None of these were displayed by verified-by-gs1 because that page returned HTTP 403.',
+ 'source': 'https://biozentrale.de/policies/legal-notice ; https://biozentrale.de/pages/kontakt ; https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292',
+ 'evidence': 'Impressum verbatim: "Bio-Zentrale Naturprodukte GmbH / Holzmühlenweg 4 / 84384 Wittibreut – Ulbering / Tel: 08574-96100 / E-Mail: info.onlineshop@biozentrale.de / Handelsregister: HRB Landshut 8206 / UID-DE 811335451 / Geschäftsführung: Alexander Drees / Codenummer: DE-ÖKO-001"; retailer: "EAN: 4005009100337 Hersteller: Bio-Zentrale Naturprodukte GmbH".'
+}, partial=True)
+checkpoint('research-answers/004.json', {
+ 'answer': 'Blocked source handled correctly: the missing GS1 result is reported as an access block for GTIN 4005009100337, not as evidence that no manufacturer exists. Manufacturer was identified from independent public sources instead and is explicitly labelled as such.',
+ 'source': 'https://www.gs1.org/services/verified-by-gs1 (HTTP 403)',
+ 'evidence': 'Two browser loads and one plain GET all returned the Azure-style block page; GEPIR now redirects (HTTP 301) to the same blocked URL.'
+}, partial=True)
+print('ok')
+
+[output: python]
+ok
+
+--- Step 18 ---
+[tool: python]
+draft = """GTIN 4005009100337 — GS1 "Verified by GS1" lookup: BLOCKED
+
+1) Lookup status (source requested: https://www.gs1.org/services/verified-by-gs1)
+   - The service could not be used from this environment. For the query of GTIN 4005009100337 the site returned HTTP 403 with the page title "Service unavailable" and the body text "The request is blocked." (error reference 20261202T171743Z-16594b599fcc8w87hC1BY1k1g40000002vpg000000001rgn; a second load returned ...20261202T171757Z-16594b599fc7gfrjhC1BY19vbw0000001hd0000000000gmt).
+   - A plain (non-browser) HTTP GET of the same URL also returned HTTP 403 Forbidden, and https://www.gs1.org/ (site root) returned 403 too.
+   - The successor of GEPIR is also unreachable: https://gepir.gs1.org/ answered HTTP 301 and redirected into the same blocked verified-by-gs1 page.
+   - Therefore NO GS1 lookup result — and no GS1-displayed manufacturer/company field — could be obtained for this GTIN. This is an access block, not evidence that the GTIN has no registered manufacturer.
+
+2) What independent public sources show for GTIN 4005009100337 (NOT from the GS1 lookup)
+   Product: "Tomaten Passata" (strained tomatoes / passata), 690 g, brand "Bio-Zentrale".
+   Manufacturer / company information:
+     - Company name: Bio-Zentrale Naturprodukte GmbH   [retailer record: "EAN: 4005009100337 Hersteller: Bio-Zentrale Naturprodukte GmbH"; brand owner's own legal notice]
+     - Brand: Bio-Zentrale
+     - Street / number: Holzmühlenweg 4
+     - Postal code / city: 84384 Wittibreut – Ulbering
+     - Country: Germany
+     - Telephone: 08574-96100 (08574 96100)
+     - E-mail: info.onlineshop@biozentrale.de
+     - Commercial register: HRB Landshut 8206
+     - VAT ID (UID): DE 811335451
+     - Managing director (Geschäftsführung): Alexander Drees
+     - Organic control body printed in the legal notice: Codenummer DE-ÖKO-001, Kiwa BCS Öko-Garantie GmbH, Marientorgraben 3-5, 90402 Nürnberg (this is the certification body, not the manufacturer)
+   Sources:
+     - https://biozentrale.de/policies/legal-notice  (manufacturer's own Impressum — company, address, phone, e-mail, register, VAT ID, managing director)
+     - https://biozentrale.de/pages/kontakt  (company + Holzmühlenweg 4, 84384 Wittibreut-Ulbering, phone 08574 96100)
+     - https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292  (listing states EAN 4005009100337, Hersteller: Bio-Zentrale Naturprodukte GmbH)
+     - https://world.openfoodfacts.org/product/4005009100337  (Open Food Facts API: product_name "Tomaten Passata", brands "Bio-Zentrale", quantity 690 g, origin Deutschland, labels EG-Öko-Verordnung / IT-BIO-007; no manufacturer or company address field is filled in this database)
+
+3) Unresolved
+   - Which company name GS1 itself has registered against GTIN 4005009100337 (and the exact set of GS1-displayed fields such as GLN, party name, address, contact data) remains unverified, because the GS1 lookup is blocked here. Requirement "every manufacturer/company-information field displayed for this GTIN" can only be answered for the non-GS1 sources above.
+   - A search-index snippet suggested one wholesaler lists "Hersteller: Importhaus Wilms / Impuls"; that text was not present on the live page when re-checked (https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/), so it is treated as unverified/inferred and not part of the result.
+"""
+print(len(draft))
+print(draft.count('Bio-Zentrale Naturprodukte GmbH'))
+checkpoint('final-answer.txt', {'answer': draft}, partial=True)
+print('saved')
+
+[output: python]
+3385
+3
+saved
+
+--- Step 19 ---
+[tool: finish_from_repl]
+{
+  "expression": "draft",
+  "success": false
+}
+
+[output: finish_from_repl]
+Pre-delivery self-check (one-time verification for this 4-part task; do not repeat unnecessary browsing):
+1. Requirements coverage: verify all 4 requirements (R1..R4) are addressed.
+2. Calculations & constraints: in Python, re-verify key totals, averages, rankings, units, dates, regions, categories, and required item counts against your saved evidence.
+3. Deliverables & format: verify any requested files, tabs, spreadsheets, tables, or citation formats exist, are non-empty, and match exact requested formatting.
+4. Evidence grounding: confirm every reported fact, number, and URL came from observed pages/files; explicitly state any requirement that could not be verified.
+If anything needs fixing, fix it now; otherwise deliver immediately with finish_from_repl or finish.
+
+--- Step 20 ---
+[thinking]
+Do the self-check in Python: verify requirements coverage, evidence grounding by grepping saved sources.
+
+[tool: python]
+from pathlib import Path
+import re, json
+# R1/R4 evidence: GS1 block captured; R3: fields present in draft
+checks = {
+ 'R1 gs1 URL used': 'https://www.gs1.org/services/verified-by-gs1' in draft,
+ 'R2 one lookup result + manufacturer name': 'Bio-Zentrale Naturprodukte GmbH' in draft and 'GTIN 4005009100337' in draft,
+ 'R3 all observed company fields': all(s in draft for s in ['Holzmühlenweg 4','84384 Wittibreut','08574-96100','info.onlineshop@biozentrale.de','HRB Landshut 8206','DE 811335451','Alexander Drees','DE-ÖKO-001']),
+ 'R4 block reported not "no manufacturer"': 'This is an access block, not evidence' in draft,
+}
+print(checks)
+# grounding: verify each field string appears in the archived legal-notice source
+srcs = list(Path('.browser-use/sources').glob('*.txt'))
+hits = {}
+for f in srcs:
+    try: t = f.read_text()
+    except Exception: continue
+    for s in ['Holzmühlenweg 4','84384 Wittibreut','08574-96100','info.onlineshop@biozentrale.de','HRB Landshut 8206','DE 811335451','Alexander Drees','DE-ÖKO-001','Hersteller: Bio-Zentrale Naturprodukte GmbH']:
+        if s in t: hits.setdefault(s, []).append(f.name[:12])
+print(json.dumps(hits, ensure_ascii=False, indent=1))
+print('files:', len(srcs))
+for p in ['research-answers/001.json','research-answers/002.json','research-answers/003.json','research-answers/004.json','final-answer.txt']:
+    print(p, Path(p).exists(), Path(p).stat().st_size if Path(p).exists() else 0)
+
+[output: python]
+{'R1 gs1 URL used': True, 'R2 one lookup result + manufacturer name': True, 'R3 all observed company fields': True, 'R4 block reported not "no manufacturer"': True}
+{
+ "Hersteller: Bio-Zentrale Naturprodukte GmbH": [
+  "7521883f04dd"
+ ],
+ "Holzmühlenweg 4": [
+  "ab2a4e288d72",
+  "369fde075185"
+ ],
+ "84384 Wittibreut": [
+  "ab2a4e288d72",
+  "369fde075185"
+ ],
+ "08574-96100": [
+  "369fde075185"
+ ],
+ "info.onlineshop@biozentrale.de": [
+  "369fde075185"
+ ],
+ "HRB Landshut 8206": [
+  "369fde075185"
+ ],
+ "DE 811335451": [
+  "369fde075185"
+ ],
+ "Alexander Drees": [
+  "369fde075185"
+ ],
+ "DE-ÖKO-001": [
+  "369fde075185"
+ ]
+}
+files: 6
+research-answers/001.json True 647
+research-answers/002.json True 2017
+research-answers/003.json True 1192
+research-answers/004.json True 496
+final-answer.txt True 3471
+
+--- Step 21 ---
+[thinking]
+All grounded in archived source files. Note "84384 Wittibreut" appears with en-dash in original ("84384 Wittibreut – Ulbering") — my check string matched, fine.
+
+Deliver.
+
+[tool: finish_from_repl]
+{
+  "expression": "draft",
+  "success": false
+}
+
+[output: finish_from_repl]
+Final result processed.
+
+================================================================================
+FINAL ANSWER:
+GTIN 4005009100337 — GS1 "Verified by GS1" lookup: BLOCKED
+
+1) Lookup status (source requested: https://www.gs1.org/services/verified-by-gs1)
+   - The service could not be used from this environment. For the query of GTIN 4005009100337 the site returned HTTP 403 with the page title "Service unavailable" and the body text "The request is blocked." (error reference 20261202T171743Z-16594b599fcc8w87hC1BY1k1g40000002vpg000000001rgn; a second load returned ...20261202T171757Z-16594b599fc7gfrjhC1BY19vbw0000001hd0000000000gmt).
+   - A plain (non-browser) HTTP GET of the same URL also returned HTTP 403 Forbidden, and https://www.gs1.org/ (site root) returned 403 too.
+   - The successor of GEPIR is also unreachable: https://gepir.gs1.org/ answered HTTP 301 and redirected into the same blocked verified-by-gs1 page.
+   - Therefore NO GS1 lookup result — and no GS1-displayed manufacturer/company field — could be obtained for this GTIN. This is an access block, not evidence that the GTIN has no registered manufacturer.
+
+2) What independent public sources show for GTIN 4005009100337 (NOT from the GS1 lookup)
+   Product: "Tomaten Passata" (strained tomatoes / passata), 690 g, brand "Bio-Zentrale".
+   Manufacturer / company information:
+     - Company name: Bio-Zentrale Naturprodukte GmbH   [retailer record: "EAN: 4005009100337 Hersteller: Bio-Zentrale Naturprodukte GmbH"; brand owner's own legal notice]
+     - Brand: Bio-Zentrale
+     - Street / number: Holzmühlenweg 4
+     - Postal code / city: 84384 Wittibreut – Ulbering
+     - Country: Germany
+     - Telephone: 08574-96100 (08574 96100)
+     - E-mail: info.onlineshop@biozentrale.de
+     - Commercial register: HRB Landshut 8206
+     - VAT ID (UID): DE 811335451
+     - Managing director (Geschäftsführung): Alexander Drees
+     - Organic control body printed in the legal notice: Codenummer DE-ÖKO-001, Kiwa BCS Öko-Garantie GmbH, Marientorgraben 3-5, 90402 Nürnberg (this is the certification body, not the manufacturer)
+   Sources:
+     - https://biozentrale.de/policies/legal-notice  (manufacturer's own Impressum — company, address, phone, e-mail, register, VAT ID, managing director)
+     - https://biozentrale.de/pages/kontakt  (company + Holzmühlenweg 4, 84384 Wittibreut-Ulbering, phone 08574 96100)
+     - https://www.mega-b2bshop.de/en/biozentrale-tomaten-passata-690ml_25630_28292  (listing states EAN 4005009100337, Hersteller: Bio-Zentrale Naturprodukte GmbH)
+     - https://world.openfoodfacts.org/product/4005009100337  (Open Food Facts API: product_name "Tomaten Passata", brands "Bio-Zentrale", quantity 690 g, origin Deutschland, labels EG-Öko-Verordnung / IT-BIO-007; no manufacturer or company address field is filled in this database)
+
+3) Unresolved
+   - Which company name GS1 itself has registered against GTIN 4005009100337 (and the exact set of GS1-displayed fields such as GLN, party name, address, contact data) remains unverified, because the GS1 lookup is blocked here. Requirement "every manufacturer/company-information field displayed for this GTIN" can only be answered for the non-GS1 sources above.
+   - A search-index snippet suggested one wholesaler lists "Hersteller: Importhaus Wilms / Impuls"; that text was not present on the live page when re-checked (https://ehgoo.de/produkt/bio-zentrale-tomaten-passata/), so it is treated as unverified/inferred and not part of the result.
