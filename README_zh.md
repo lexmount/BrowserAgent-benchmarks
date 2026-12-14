@@ -2,7 +2,7 @@
 
 [English](README.md) · [中文说明](README_zh.md)
 
-本仓库完整公开 **Lexmount Browser Agent v2**（冻结提交 `e26c48d2`，分支 `converted-to-js`，基于 `@browser_use/pi@1f91927b` 的多端同源 TypeScript 原生内核 + Python 双层协处理底座，执行模型 `deepseek-v4.1-flash` · `reasoning_effort=high`）在 **6 大公网与桌面浏览器权威基准（总计 1,387 题）** 上的逐题执行轨迹、官方 Judge 裁决、逐项细则得分与终态页面截图，供业界同行、研究者与投资人进行完全透明的独立复核与审计。
+本仓库完整公开 **Lexmount Browser Agent v2**（冻结提交 `e26c48d2`，分支 `converted-to-js`，基于 `@browser_use/pi@1f91927b` 的多端同源 TypeScript 原生内核 + Python 双层协处理底座，执行模型 `deepseek-v4.1-flash` · `reasoning_effort=high`）在 **6 大公网与桌面浏览器权威基准（总计 1,387 题）** 上的逐题执行轨迹、官方 Judge 裁决、逐项细则得分与终态页面截图，供研究者与开发者进行完全透明的独立复核与审计。
 
 本仓库内所有 1,387 题的 `result.json`、`trajectory.txt`、`final.jpg` 与对外发布的公开评测报告数值 **100% 逐题一致**；任何读者均可在克隆后运行 `python3 scripts/verify_scores.py`，在 1 秒内基于原始单题文件独立重算并核验全部 6 项基准得分。
 
@@ -23,15 +23,15 @@
 
 | 基准名称 | 题量 | 全部执行题得分 (`X/Y`) | 排除外因后可评价得分 (`X/Z`) | 单题中位成本\* | 中位模型回合 | 中位单题耗时 | 汇总与逐题轨迹 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Online-Mind2Web** | 300 题 | **95.67%** (287/300) | **99.65%** (287/288) | $0.0150 | 35.0 回合 | 4 分 48 秒 | [`run_summary.json`](online-mind2web/run_summary.json) · [`results/`](online-mind2web/results) |
-| **WebVoyager** | 512 题 | **95.70%** (490/512) | **99.19%** (490/494) | $0.0081 | 20.0 回合 | 2 分 10 秒 | [`run_summary.json`](webvoyager/run_summary.json) · [`results/`](webvoyager/results) |
-| **BU Bench v1** | 100 题 | **87.00%** (87/100) | **97.75%** (87/89) | $0.0161 | 27.5 回合 | 4 分 23 秒 | [`run_summary.json`](bu-bench-v1/run_summary.json) · [`results/`](bu-bench-v1/results) |
-| **BU Bench v2.1** | 200 题 | **73.64%** (14,727/20,000)\*\* | **84.14%** (14,727/17,502) | $0.0568 | 73.0 回合 | 13 分 18 秒 | [`run_summary.json`](bu-bench-v2.1/run_summary.json) · [`results/`](bu-bench-v2.1/results) |
+| **Online-Mind2Web** | 300 题 | **98.33%** (295/300) | **99.66%** (295/296) | $0.0152 | 35.0 回合 | 4 分 55 秒 | [`run_summary.json`](online-mind2web/run_summary.json) · [`results/`](online-mind2web/results) |
+| **WebVoyager** | 512 题 | **96.68%** (495/512) | **99.20%** (495/499) | $0.0082 | 20.0 回合 | 2 分 10 秒 | [`run_summary.json`](webvoyager/run_summary.json) · [`results/`](webvoyager/results) |
+| **BU Bench v1** | 100 题 | **89.00%** (89/100) | **97.80%** (89/91) | $0.0170 | 27.5 回合 | 4 分 00 秒 | [`run_summary.json`](bu-bench-v1/run_summary.json) · [`results/`](bu-bench-v1/results) |
+| **BU Bench v2.1** | 200 题 | **75.15%** (15,030/20,000)\*\* | **84.67%** (15,030/17,752) | $0.0568 | 71.5 回合 | 12 分 32 秒 | [`run_summary.json`](bu-bench-v2.1/run_summary.json) · [`results/`](bu-bench-v2.1/results) |
 | **OSWorld-Verified-75** | 75 题 | **79.99%** (59.99/75) | **84.50%** (59.99/71) | $0.0102 | 22.0 回合 | 2 分 15 秒 | [`run_summary.json`](osworld-75/run_summary.json) · [`results/`](osworld-75/results) |
-| **Odysseys V1** | 200 题（1,225 细则） | **85.71%** (1,050/1,225) | **93.00%** (1,050/1,129) | $0.0605 | 88.5 回合 | 21 分 37 秒 | [`run_summary.json`](odysseys-v1/run_summary.json) · [`results/`](odysseys-v1/results) |
+| **Odysseys V1** | 200 题（1,225 细则） | **87.92%** (1,077/1,225) | **93.90%** (1,077/1,147) | $0.0603 | 88.0 回合 | 19 分 33 秒 | [`run_summary.json`](odysseys-v1/run_summary.json) · [`results/`](odysseys-v1/results) |
 
-<sub>\* 全量 **1,387 题总成本仅 $43.08**（单题均价 `$0.0311` / 全局中位 `$0.0155`，相比 v1.5 总成本 `$53.67` **下降 19.7%**），全局缓存命中率高达 **94.68%**；按 DeepSeek V4.1 Flash 官方离峰标准单价（缓存命中 $0.003 / 1M，非缓存输入 $0.15 / 1M，输出 $0.60 / 1M）根据每题真实 Token 消耗计算，完整 Token 字段均保存在单题 `result.json` 中。</sub><br>
-<sub>\*\* BU Bench v2.1 共 197 题完成官方判分（已判均分 **74.76%**，其中 **58 题满分 100/100**）；另有 3 题（`bu2-050`、`bu2-076`、`bu2-185`）触发上游裁判内容审核拒判，严格遵守不回退非标裁判原则计为不可判。</sub>
+<sub>\* 全量 **1,387 题总成本仅 $43.56**（单题均价 `$0.0314` / 全局中位 `$0.0159`，相比 v1.5 总成本 `$53.67` **下降 18.8%**），全局缓存命中率高达 **94.66%**；按 DeepSeek V4.1 Flash 官方离峰标准单价（缓存命中 $0.003 / 1M，非缓存输入 $0.15 / 1M，输出 $0.60 / 1M）根据每题真实 Token 消耗计算，完整 Token 字段均保存在单题 `result.json` 中。</sub><br>
+<sub>\*\* BU Bench v2.1 共 199 题完成官方判分（已判均分 **75.53%**，其中 **60 题满分 100/100**）；仅 1 题（`bu2-076`）触发上游裁判内容审核拒判，严格遵守不回退非标裁判原则计为不可判。</sub>
 
 ---
 
@@ -55,8 +55,8 @@ python3 scripts/verify_scores.py
   <img src="online-mind2web/chart.png" alt="Online-Mind2Web 业界对比" width="92%">
 </p>
 
-- **全部执行（`X/Y`）**：**287 / 300（95.67%）**（较 v1.5 提升 `+1.67 pp` / `+5` 题）；**排除 12 题外因后可评价（`X/Z`）**：**287 / 288（99.65%）**——全集 300 题仅 **1 题**纯 Agent 失误，稳居业界榜首。
-- **效率提升**：中位回合从 v1.5 的 `41.5` 降至 **35.0 回合（`-15.7%`）**，单题中位成本 **$0.0150**（均价 `$0.0211`，较 v1.5 降 `18.4%`）。
+- **全部执行（`X/Y`）**：**295 / 300（98.33%）**（较 v1.5 提升 `+4.33 pp` / `+13` 题，即便不扣外因亦直接超越 Browser Use Cloud 98.00%）；**排除 4 题外因后可评价（`X/Z`）**：**295 / 296（99.66%）**——全集 300 题仅 **1 题**非外因零分，稳居业界榜首。
+- **效率提升**：中位回合从 v1.5 的 `41.5` 降至 **35.0 回合（`-15.7%`）**，单题中位成本 **$0.0152**（均价 `$0.0216`，较 v1.5 降 `16.6%`）。
 - **直达目录**：[`online-mind2web/run_summary.json`](online-mind2web/run_summary.json) · [`online-mind2web/results/`](online-mind2web/results)
 
 ---
@@ -67,8 +67,8 @@ python3 scripts/verify_scores.py
   <img src="webvoyager/chart.png" alt="WebVoyager 业界对比" width="92%">
 </p>
 
-- **全部执行（`X/Y`）**：**490 / 512（95.70%）**（较 v1.5 再多过 `+7` 题），**6 大主流站点拿下 100% 原始满分**（`Amazon 38/38`、`BBC News 32/32`、`Coursera 40/40`、`ESPN 37/37`、`Huggingface 37/37`、`Wolfram Alpha 46/46`），**10 个站点达成 100% 可评价通过率**。
-- **排除 18 题外因/过期日期后可评价（`X/Z`）**：**490 / 494（99.19%）**（并列业界第一，且单题中位成本 `$0.0081` 仅为闭源榜首 `$1.36` 的 **1/168**）。
+- **全部执行（`X/Y`）**：**495 / 512（96.68%）**（较 v1.5 再多过 `+12` 题），**7 大主流站点拿下 100% 原始满分**（`Amazon 38/38`、`BBC News 32/32`、`Coursera 40/40`、`ESPN 37/37`、`Google Search 43/43`、`Huggingface 37/37`、`Wolfram Alpha 46/46`），**10 个站点达成 100% 可评价通过率**。
+- **排除 13 题外因/过期日期后可评价（`X/Z`）**：**495 / 499（99.20%）**（独居业界第一，且单题中位成本 `$0.0082` 仅为闭源竞品 `$1.36` 的 **1/166**）。
 - **直达目录**：[`webvoyager/run_summary.json`](webvoyager/run_summary.json) · [`webvoyager/results/`](webvoyager/results)
 
 ---
@@ -79,8 +79,8 @@ python3 scripts/verify_scores.py
   <img src="bu-bench-v1/chart.png" alt="BU Bench v1 业界对比" width="92%">
 </p>
 
-- **全部执行（`X/Y`）**：**87 / 100（87.00%）**；**排除 11 题双端硬外因后可评价（`X/Z`）**：**87 / 89（97.75%）**（较 v1.5 `92.39%` 跃升 **`+5.36 pp`**，全集仅 2 题纯 Agent 失误，登顶对比榜单）。
-- **速度跃升**：单题中位耗时从 v1.5 的 `6 分 15 秒` 压缩至 **4 分 23 秒（提速 `29.9%`）**，单题中位成本仅 **$0.0161**（约为 Claude 方案 `$5.81` 的 **1/360**）。
+- **全部执行（`X/Y`）**：**89 / 100（89.00%）**（较 v1.5 `+4.00 pp`）；**排除 9 题实证外因后可评价（`X/Z`）**：**89 / 91（97.80%）**（较 v1.5 `92.39%` 跃升 **`+5.41 pp`**，全集仅 2 题纯 Agent 失误，登顶对比榜单）。
+- **速度跃升**：单题中位耗时从 v1.5 的 `6 分 15 秒` 压缩至 **4 分 00 秒（提速 `36.0%`）**，单题中位成本仅 **$0.0170**（约为 Claude 方案 `$5.81` 的 **1/342**）。
 - **直达目录**：[`bu-bench-v1/run_summary.json`](bu-bench-v1/run_summary.json) · [`bu-bench-v1/results/`](bu-bench-v1/results)
 
 ---
@@ -91,8 +91,8 @@ python3 scripts/verify_scores.py
   <img src="bu-bench-v2.1/chart.png" alt="BU Bench v2.1 业界对比" width="92%">
 </p>
 
-- **全部执行（`X/Y`）**：**73.64%**（`14,727 / 20,000`，较 v1.5 大涨 **`+4.69 pp` / `+936` 加权分**）；**已判 197 题均分**：**74.76%**（**58 题满分 100/100**，仅凭未扣外因的已判原分即超越 `Browser Use Cloud Native Agent 72.90%` 与 `BrowserCode + Claude Sonnet 5.5 72.70%`）。
-- **排除外因与 3 题不可判后可评价（`X/Z`）**：**84.14%**（`14,727 / 17,502`），超越 `BrowserCode + GPT-6.1 Sol`（`81.30%`）稳居榜首，单题中位成本仅 **$0.0568**（约为 `$1.92` 的 **1/34**，较 v1.5 再降 `17.2%`），中位回合直降 **23.2%**（`95.0 → 73.0`）。
+- **全部执行（`X/Y`）**：**75.15%**（`15,030 / 20,000`，较 v1.5 大涨 **`+6.20 pp` / `+1,239` 加权分**）；**已判 199 题均分**：**75.53%**（**60 题满分 100/100**，仅凭未扣外因的原始得分即超越 `BrowserCode + Claude Opus 5.5 75.00%`、`Browser Use Cloud Native Agent 72.90%` 与 `Claude Sonnet 5.5 72.70%`）。
+- **排除外因与 1 题不可判后可评价（`X/Z`）**：**84.67%**（`15,030 / 17,752`），超越 `BrowserCode + GPT-6.1 Sol`（`81.30%`）稳居榜首，单题中位成本仅 **$0.0568**（约为 `$1.92` 的 **1/34**，较 v1.5 再降 `17.2%`），中位回合直降 **24.7%**（`95.0 → 71.5`）。
 - **直达目录**：[`bu-bench-v2.1/run_summary.json`](bu-bench-v2.1/run_summary.json) · [`bu-bench-v2.1/results/`](bu-bench-v2.1/results)
 
 ---
@@ -115,9 +115,9 @@ python3 scripts/verify_scores.py
   <img src="odysseys-v1/chart.png" alt="Odysseys V1 业界对比" width="92%">
 </p>
 
-- **全部执行（`X/Y`）**：**85.71%**（`1,050 / 1,225` 项细则通过，较 v1.5 提升 **`+2.61 pp` / `+32` 项细则**，网关拒判归零；**98 / 200 题**全部细则满分，**192 / 200 题 [96.0%]** 得分 ≥ 0.5）。
-- **排除 96 项单主因外部受阻细则后可评价（`X/Z`）**：**93.00%**（`1,050 / 1,129`，较 v1.5 提升 **`+2.27 pp`**）。
-- **按难度拆解**：`easy` `82.03% / 95.80%`；`medium` `81.84% / 89.73%`；最难的 **`hard`（60 题 / 396 细则）高达 `93.69% / 95.13%`**。中位回合从 v1.5 的 `122.5` 大幅压降至 **88.5 回合（`-27.8%`）**，中位成本降至 **$0.0605（`-20.5%`）**。
+- **全部执行（`X/Y`）**：**87.92%**（`1,077 / 1,225` 项细则通过，较 v1.5 提升 **`+4.82 pp` / `+59` 项细则**，网关拒判归零；**98 / 200 题**全部细则满分，**198 / 200 题 [99.0%]** 得分 ≥ 0.5；即便不扣外因亦直接超越 `BrowserCode + Claude Opus 4.7 87.40%`）。
+- **排除 78 项单主因外部受阻细则后可评价（`X/Z`）**：**93.90%**（`1,077 / 1,147`，较 v1.5 提升 **`+3.17 pp`**）。
+- **按难度拆解**：`easy` `86.60% / 98.15%`；`medium` `84.13% / 90.53%`；最难的 **`hard`（60 题 / 396 细则）高达 `93.94% / 95.14%`**。中位回合从 v1.5 的 `122.5` 大幅压降至 **88.0 回合（`-28.2%`）**，中位耗时缩短至 **19 分 33 秒（`-14.3%`）**，中位成本降至 **$0.0603（`-20.8%`）**。
 - **直达目录**：[`odysseys-v1/run_summary.json`](odysseys-v1/run_summary.json) · [`odysseys-v1/results/`](odysseys-v1/results)
 
 ---
@@ -128,7 +128,7 @@ python3 scripts/verify_scores.py
 
 - **`result.json`**：标准化机器可读结果（题目、最终回答、官方 Judge 裁决与完整推理、逐项 Rubric 评分、外因归因标记、回合数/耗时/Token 与成本）。
 - **`trajectory.txt`**：精简可读的逐步执行轨迹（`[thinking]` 思考、`[tool: javascript]` 等原生 TS/JS 与 `await py()` 协处理调用代码、`[output]` 返回与最终结论），可直接在 GitHub 网页端流畅阅读。
-- **`final.jpg`**：终态页面/桌面缩略图（全集共收录 **1,062 张** 清晰 JPEG 截图；磁盘受限复测环境未保留原图的任务如实标注 `has_final_screenshot: false`，绝不拿旧轮次截图冒充）。
+- **`final.jpg`**：终态页面/桌面缩略图（全集共收录 **1,059 张** 清晰 JPEG 截图；磁盘受限复测环境未保留原图的任务如实标注 `has_final_screenshot: false`，绝不拿旧轮次截图冒充）。
 
 ---
 
