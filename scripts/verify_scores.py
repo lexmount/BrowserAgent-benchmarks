@@ -47,7 +47,7 @@ def verify() -> None:
         elif bench == "bu-bench-v2.1":
             earned = sum(r["score"] for r in rows if isinstance(r["score"], (int, float)))
             eval_wt = sum(r["evaluable_weight"] for r in rows)
-            all_pct = round(earned / (n * 100.0) * 100, 2)
+            all_pct = round(earned / float(n), 2)
             eval_pct = round(earned / eval_wt * 100, 2)
         elif bench == "odysseys-v1":
             rt = sum(r["rubrics_total"] for r in rows)
