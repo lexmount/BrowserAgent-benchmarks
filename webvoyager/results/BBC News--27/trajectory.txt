@@ -1,85 +1,1070 @@
 Task ID: BBC News--27
 Benchmark: webvoyager
+Agent: Lexmount Browser Agent v2
 Task: Find the most recent article on BBC News about archaeological discoveries and summarize the main findings and their significance.
 ================================================================================
 
-INFO     [browser_use.agent.service] Task: Find the most recent article on BBC News about archaeological discoveries and summarize the main findings and their significance.
 --- Step 1 ---
-new_tab("https://www.bbc.com/news/")
+[assistant]
+I'll start by opening the BBC News homepage and looking for archaeology-related coverage.
+
+[tool: javascript]
+const page = await tabs.open('https://www.bbc.com/news/');
+await page.waitForLoad();
+const info = await page.info();
+console.log(info);
+const sn = await page.snapshot();
+console.log(sn.nodes.filter(n=>n.name && /archae|search|Science/i.test(n.name)).slice(0,40));
+
+[output: javascript]
+Error: CDP Page.navigate exceeded 20000 ms; the action may have happened.
+    at Timeout.<anonymous> (file://<EVAL_WORKSPACE>)
+    at listOnTimeout (node:internal/timers:588:17)
+    at process.processTimers (node:internal/timers:523:7)
+State reset: false. Actions may already have happened.
+Partial output: [Current tab: B551AC4A83D3148E950C7D5CC162E10C | 1 tabs | chrome-error: ]
+Captured output file: <EVAL_WORKSPACE> News--27/agent/workspace/.browser-use/cells/0001.txt
 
 --- Step 2 ---
-goto_url("https://www.bbc.co.uk/search?q=archaeology&d=NEWS_PS")
+[thinking]
+Navigation timed out. Let's check state.
+
+[tool: javascript]
+const info = await page.info();
+console.log(info);
+await page.waitForLoad(15000).catch(e=>console.log('wait err', e.message));
+console.log(await page.info());
+
+[output: javascript]
+Error: CDP Runtime.evaluate exceeded 20000 ms; the action may have happened.
+    at Timeout.<anonymous> (file://<EVAL_WORKSPACE>)
+    at listOnTimeout (node:internal/timers:588:17)
+    at process.processTimers (node:internal/timers:523:7)
+State reset: false. Actions may already have happened.
+Partial output: [Current tab: B551AC4A83D3148E950C7D5CC162E10C | 1 tabs | chrome-error: www.bbc.com]
+Captured output file: <EVAL_WORKSPACE> News--27/agent/workspace/.browser-use/cells/0002.txt
 
 --- Step 3 ---
-nodes = cdp('Accessibility.getFullAXTree')['nodes']
+[thinking]
+Page is chrome-error for www.bbc.com. Environment may block. Let's try reload or navigate again, and check http_get.
+
+Wait—Runtime.evaluate exceeded 20s means the page is hanging. Let's try reconnect and check tabs.
+
+[tool: javascript]
+console.log(await tabs.list());
+const r = await http_get_batch(['https://www.bbc.com/news/'], {maxChars:2000}).catch(e=>[{ok:false,err:e.message}]);
+console.log(JSON.stringify(r).slice(0,2000));
+
+[output: javascript]
+[
+  {
+    targetId: 'B551AC4A83D3148E950C7D5CC162E10C',
+    type: 'page',
+    title: 'www.bbc.com',
+    url: 'https://www.bbc.com/news/',
+    attached: true,
+    canAccessOpener: false,
+    browserContextId: '4002B402BE7CBAB34E34EFA3A370E9FD'
+  }
+]
+[{"url":"https://www.bbc.com/news/","ok":false,"error":"TimeoutError: The operation was aborted due to timeout"}]
+
+[Current tab: B551AC4A83D3148E950C7D5CC162E10C | 1 tabs | https://www.bbc.com/news/ www.bbc.com]
 
 --- Step 4 ---
-from urllib.parse import quote
+[thinking]
+Both browser and http_get time out. Maybe network is slow/proxy. Let's try reconnect, and try again navigating. Also try alternative BBC pages or search engine to see if network works at all.
+
+[tool: javascript]
+await reconnect();
+try {
+  await page.goto('https://www.bbc.com/news/');
+} catch(e) { console.log('goto err', e.message); }
+console.log(await page.info().catch(e=>({err:e.message})));
+
+[output: javascript]
+goto err CDP Page.navigate exceeded 20000 ms; the action may have happened.
+{ url: 'chrome-error://chromewebdata/', title: '' }
+
+[Navigation failed: net::ERR_TIMED_OUT]
+[Current tab: B551AC4A83D3148E950C7D5CC162E10C | 1 tabs | chrome-error: www.bbc.com]
 
 --- Step 5 ---
-res = search("bbc news archaeologists discovered ancient site", num_results=15)
+[thinking]
+BBC times out. Let's try www.bbc.co.uk/news, and also check general connectivity (e.g., example.com).
+
+[tool: javascript]
+const r = await http_get_batch(['https://www.bbc.co.uk/news','https://example.com'], {maxChars:500}).catch(e=>[{ok:false,err:e.message}]);
+console.log(r.map(x=>({url:x.url,ok:x.ok,err:x.error,text:(x.text||'').slice(0,120)})));
+
+[output: javascript]
+[
+  { url: 'https://www.bbc.co.uk/news', ok: false, err: 'TimeoutError: The operation was aborted due to timeout', text: '' },
+  {
+    url: 'https://example.com',
+    ok: true,
+    err: undefined,
+    text: 'This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it '
+  }
+]
 
 --- Step 6 ---
-goto_url("https://www.bbc.co.uk/news/topics/c1038wnxyy0t")
+[thinking]
+Network works generally, but BBC times out. Maybe BBC blocks our IP region, or DNS issues. Let's try search to find BBC archaeology article, and also try Google cache / other approaches. But the requirement is to start from BBC News. Let's try a few BBC variants: bbc.com/news via browser with longer timeout? The CDP navigate timeout is 20s fixed.
+
+Try `https://www.bbc.com/news/science_and_technology` or `https://www.bbc.com/news/10628494` — probably same.
+
+Maybe try HTTP/1.1 or different host like `bbc.com` without www, or `feeds.bbci.co.uk/news/rss.xml` (RSS feed). That is BBC and a valid public source. Let's test RSS.
+
+[tool: javascript]
+const urls=['https://feeds.bbci.co.uk/news/rss.xml','https://feeds.bbci.co.uk/news/science_and_environment/rss.xml','https://bbc.com/news','https://www.bbc.com/news/world'];
+const r = await http_get_batch(urls, {maxChars:800}).catch(e=>[{ok:false,error:e.message}]);
+console.log(r.map(x=>({url:x.url,ok:x.ok,err:x.error,head:(x.text||'').slice(0,200)})));
+
+[output: javascript]
+[
+  { url: 'https://feeds.bbci.co.uk/news/rss.xml', ok: false, err: 'TypeError: fetch failed', head: '' },
+  { url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml', ok: false, err: 'TypeError: fetch failed', head: '' },
+  { url: 'https://bbc.com/news', ok: false, err: 'TimeoutError: The operation was aborted due to timeout', head: '' },
+  { url: 'https://www.bbc.com/news/world', ok: false, err: 'TimeoutError: The operation was aborted due to timeout', head: '' }
+]
+
+[Navigation failed: net::ERR_TIMED_OUT]
 
 --- Step 7 ---
-links = js("""(() => Array.from(document.querySelectorAll('a[href*="/news/articles/"], a[href*="/news/"]')).map(a => ({t
+[thinking]
+BBC main domains blocked/unreachable from this environment. Check error details for feeds failure (DNS?).
+
+Let's also test a search to see whether other news sites reachable, and search for "BBC News archaeological discovery article" to find candidate articles. But evaluation expects answer from BBC article; content is what matters. Still we should attempt to access BBC content via legitimate means. Search results snippets might be from BBC.
+
+Let me first test DNS resolution for bbc.com.
+
+[tool: javascript]
+const dns = require('dns').promises;
+for (const h of ['www.bbc.com','feeds.bbci.co.uk','www.bbc.co.uk']) {
+  try { console.log(h, await dns.lookup(h, {all:true})); } catch(e) { console.log(h, 'dns err', e.code, e.message); }
+}
+try { const res = await fetch('https://feeds.bbci.co.uk/news/rss.xml'); console.log(res.status); } catch(e) { console.log('fetch err', e.cause?.code, e.cause?.message, e.message); }
+
+[output: javascript]
+www.bbc.com [
+  { address: '151.101.64.81', family: 4 },
+  { address: '151.101.0.81', family: 4 },
+  { address: '151.101.192.81', family: 4 },
+  { address: '151.101.128.81', family: 4 }
+]
+feeds.bbci.co.uk [ { address: '23.61.212.163', family: 4 } ]
+www.bbc.co.uk [
+  { address: '151.101.64.81', family: 4 },
+  { address: '151.101.128.81', family: 4 },
+  { address: '151.101.192.81', family: 4 },
+  { address: '151.101.0.81', family: 4 }
+]
+fetch err ECONNRESET read ECONNRESET fetch failed
 
 --- Step 8 ---
-urls = ["https://www.bbc.com/news/articles/cqkg7dpwe4dgo",
+[thinking]
+DNS fine; TCP reset/timeouts. Likely BBC blocked from this environment (network policy). Let's try browser navigation to feeds or maybe use https://www.bbc.com with a longer wait — but repeated timeouts.
+
+Alternative: search the web (search tool) for BBC archaeology articles. Search provider may index BBC content; snippets may be enough but ideally we need full article. Independent index/archive containing public material is allowed (e.g., Wayback Machine). Archive of a BBC page is "an independent index or archive that already contains public material" — allowed as a source.
+
+First, search to identify the most recent BBC News article about archaeological discoveries. Need current date context: seems 2026-12? Run directory says 20261212. So "most recent" as of December 2026. Hmm, that's a simulated future date possibly. Let's check system date.
+
+[tool: javascript]
+console.log(new Date().toISOString());
+const s = await search(['BBC News archaeological discovery 2026', 'BBC News archaeologists find site'], 8);
+console.log(JSON.stringify(s).slice(0,3000));
+
+[output: javascript]
+2026-12-12T09:47:52.073Z
+[{"ok":true,"query":"BBC News archaeological discovery 2026","count":8,"results":[{"title":"BBC News - Ancient Roman Shipwreck Discovered off Sicily Coast","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.co.uk","authority":4,"rerank_score":2.3322703064555195,"date":"2026-08-08T16:00:00+00:00","url":"https://www.bbc.co.uk/programmes/l0058psr#1","summary":"Main content\n# Ancient Roman Shipwreck Discovered off Sicily Coast\nItalian divers have discovered the wreck of a Roman ship off the coast of Sicily, piled high with hundreds of well-preserved ceramic jars, believed to be more than 2,000 years old.","snippet":"Main content\n# Ancient Roman Shipwreck Discovered off Sicily Coast\nItalian divers have discovered the wreck of a Roman ship off the coast of Sicily, piled high with hundreds of well-preserved ceramic jars, believed to be more than 2,000 years old.","content":""},{"title":"BBC News - Archaeologists Find Earlier Stonehenge","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.co.uk","authority":4,"rerank_score":2.3232398598630546,"date":"2026-06-17T16:00:00+00:00","url":"https://www.bbc.co.uk/programmes/l0058gzs#1","summary":"Main content\n# Archaeologists Find Earlier Stonehenge\nThe structure is simpler and just a few miles from the famous landmark. Archaeologists believe it was constructed 500 years before Stonehenge.","snippet":"Main content\n# Archaeologists Find Earlier Stonehenge\nThe structure is simpler and just a few miles from the famous landmark. Archaeologists believe it was constructed 500 years before Stonehenge.","content":""},{"title":"Archaeology","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.com","authority":4,"rerank_score":2.314651742454788,"date":"2026-10-13T16:00:00+00:00","url":"https://www.bbc.com/reel/topic/archaeology?page=5#1","summary":"Archaeology14 Oct 2026World's oldest shipwreck found off coast of TurkeyArchaeologists say the wreck is up to 4,700 years old, dating to the Early Bronze Age.14 Oct 202613 Oct 2026Roman toddler's drinking cup goes on displayThe tettine was found in an archaeological dig about 15 years ago but has only just been restored.13 Oct 202613 Oct 2026'Icon of the ice age' shows what can be found in cavesThe \"rare\" and \"very unusual\" skull was discovered in a cave on the Mendip Hills.13 Oct 202611 Oct 2026Lost monastery masonry may have been reused for hospital's drainArchaeologists hope to uncover more fragments of the medieval site in Perth.11 Oct 20269 Oct 2026£136k grant aims to expose 'unrecognised heritage'Historic England, York Archaeology and Yorkshire Wildlife Trust announce a Yorkshire Wolds scheme.9 Oct 20269 Oct 2026The moorland search for a missing airman who died in 1944Archaeologists have been contracted by US government to look for remains of crewman killed in 1944.9 Oct 20267 Oct 2026Metal detectorist finds second Bronze Age hoard in Scottish BordersDubbed the Blyth Hoard, the artefacts dating from betw
 
 --- Step 9 ---
-import re, json
+[thinking]
+Search works. Current date Dec 2026 (simulated). Need most recent BBC News article about archaeological discoveries. Search results are limited; need to find recent ones (Dec 2026). BBC site unreachable directly; maybe try again — maybe transient. Let me attempt browser navigation to bbc.co.uk/news with a shorter check, or try the Wayback Machine for the BBC archaeology topic page.
+
+First, try search for recent news specific: "BBC archaeolog* December 2026", "BBC News discovery", etc. Also try bbc.com via a different approach: maybe HTTP/2 issue. Let's test with curl in Node with different TLS settings? fetch failed ECONNRESET on feeds.
+
+Let's try browser navigate to https://www.bbc.com/news/science-environment or BBC Reel archaeology topic page. Might all time out.
+
+Try http_get on Wayback: http://archive.org/wayback/available?url=bbc.com/news — Wayback accessible? Test.
+
+[tool: javascript]
+const s = await search(['BBC News archaeology discovery December 2026','BBC News ancient discovery find', 'site:bbc.com archaeology 2026'], 10);
+console.log(JSON.stringify(s).slice(0,4000));
+
+[output: javascript]
+[{"ok":true,"query":"BBC News archaeology discovery December 2026","count":10,"results":[{"title":"ડાયનોસોર જેટલા વજનદાર હાથીનાં હાડકાંએ ખોલ્યું 25 લાખ વર્ષ જૂનું રહસ્ય: આદિમાનવ કેવી રીતે ખાતા વિશાળ હાથીનું માંસ? - BBC News ગુજરાતી - આદિમાનવોનું નાનું કદ, નાનું મગજ અને સામે 10 ટનનો હાથી: હાથીનાં હાડકાંએ 25 લાખ વર્ષ જૂનું રહસ્ય ખોલ્યું","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.com","authority":4,"rerank_score":2.105729997576271,"date":"2026-12-09T16:00:00+00:00","url":"https://www.bbc.com/gujarati/articles/c5gm3dym387vo#1","summary":"# આદિમાનવોનું નાનું કદ, નાનું મગજ અને સામે 10 ટનનો હાથી: હાથીનાં હાડકાંએ 25 લાખ વર્ષ જૂનું રહસ્ય ખોલ્યું\nઇથિયોપિયાના અફાર વિસ્તારમાં પુરાતત્ત્વવિદો હાથીના હાડપિંજરનું ખોદકામ કરી રહ્યા છે.\n25 લાખ વર્ષ કરતાં પણ વધુ સમય પહેલાં તેઓ પથ્થરનાં ઓજારોનો ઉપયોગ કરીને એક વિશાળ હાથીના મૃતદેહના ટુકડા કરતા હતા અને તેનું માંસ ખાતા હતા.\nપુરાતત્ત્વવિદોના જણાવ્યા પ્રમાણે, આફ્રિકામાં હાથીના મૃતદેહને કાપીને તેનું માંસ મેળવવામાં આવતું હોવાના અત્યાર સુધીના સૌથી જૂના પુરાવા ઇથિયોપિયામાં મળ્યા છે.\nઆ શોધને કારણે આવી પ્રવૃત્તિઓના અત્યાર સુધી મળેલા સૌથી જૂના પુરાવા કરતાં પણ પાંચ લાખ વર્ષથી વધુ પાછળનો સમય સામે આવ્યો છે.\nતે દર્શાવે છે કે માનવજાતના શરૂઆતના સમયમાં પણ એકબીજાનો સહકાર અને પ્રાથમિક ટેકનૉલૉજીનો ઉપયોગ કેટલો મહત્ત્વપૂર્ણ હતો.\nઇથિયોપિયાની રાજધાની અદીસ અબાબામાં આવેલા નૅશનલ મ્યુઝિયમ ઑફ ઇથિયોપિયામાં હાથીનાં અશ્મિભૂત હાડકાંને જીગ્સૉ પઝલની જેમ જોડવામાં આવ્યાં છે.\nઆંતરરાષ્ટ્રીય સંશોધકોની ટીમનું નેતૃત્વ કરનારા અમેરિકાની જ્યૉર્જ વૉશિંગ્ટન યુનિવર્સિટીના પ્રોફેસર ડેવિડ બ્રાઉને કહ્યું કે,","snippet":"# આદિમાનવોનું નાનું કદ, નાનું મગજ અને સામે 10 ટનનો હાથી: હાથીનાં હાડકાંએ 25 લાખ વર્ષ જૂનું રહસ્ય ખોલ્યું","content":""},{"title":"Bilim insanları Londra Kulesi'nde çıkarılan iskeletlerin gizemini çözmeye çalışıyor","site_name":"TRT Haber","site_icon":"https://cdn.deepseek.com/site-icons/trthaber.com","authority":3,"rerank_score":2.026671948026332,"date":"2026-12-10T16:00:00+00:00","url":"https://www.trthaber.com/haber/dunya/bilim-insanlari-londra-kulesinde-cikarilan-iskeletlerin-gizemini-cozmeye-calisiyor-966208.html","summary":"BBC 11.12.2026 10:39\n# Bilim insanları Londra Kulesi'nde çıkarılan iskeletlerin gizemini çözmeye çalışıyor\n## Arkeologlar geçen yıl kraliyet sarayında son 30 yılın en büyük kazısını gerçekleştirerek 20'den fazla kişiye ait kalıntılar keşfetti. İskeletler, Kulenin inşa edildiği 11'inci yüzyıldan 17'nci yüzyıla kadar uzanan 600 yıllık bir dönemi kapsıyor.\nCardiff Üniversitesinden araştırma ekibi, bu kişilerin kim olduklarını, nasıl yaşadıklarını ve hangi ölümcül hastalıklarla karşılaştıklarını öğrenmek için kemikleri analiz ederken,\nİskeletler, Kulenin merkezindeki St. Peter ad Vincula Şapeli'nin girişinin hemen dışında yeni bir asansör kurulurken bulundu.\nKazıdan bir yıl sonra tarihi yapılar küratörü Alfred Hawkins, kemiklerin çıkarıldığı alanı gösterdi. Hawkins, \"Burada erkekler, kadınlar, çocuklar ve gençler var\" dedi.\n## Kalede yaşayan sıradan insanlara ait olduğu düşünülüyor\nHawkins, \"Burada zanaatkarlar, yöneticiler, aşçılar ve katipler bulunuyordu. Dolayısıyla burası kendi geleni gideni, kendi aileleri ve kendi dramlarıyla Londra'nın içinde küçük bir köy gibiydi.\nFaillace, \"Oldukça güçlü olduğunu biliyoruz, bu nedenle bir tür ağır kaldırma işi yapmış olmalı. Kas bağlantı noktalarının son derece sağlam olduğunu görebiliyoruz\" dedi.\nÇok sayıda bilgi barındıran dişleri yakından inceleyen Faillace, \"Öldüğü sırada muhtemelen oldukça şiddetli diş ağrısı çekiyordu, yani o dönemde aktif bir enfeksiyonu vardı\" ifadelerini kullandı.\nAncak Faillace ölüm nedeninin bu olduğunu düşünmüyor; bunun yerine ölümünün arkasında başka bir ürpertici neden olabileceği üzerinde duruluyor.\n \"Orta Çağ kadınları tekstil işleriyle çok fazla uğraşırdı,\nAncak Hawkins durumun böyle olmadığından son derece emin olduğunu belirterek, \"O döneme ait uygun yaş veya cinsiyette herhangi bir mezara sahip olduğumuz görünmüyor. Bunların Kule topluluğuna ait cemaat mezarları olduğu yanıtından
 
 --- Step 10 ---
-switch_tab([t for t in list_tabs() if 'cmqx5qre9vyvo' in str(t)][0]['id'] if False else None) if False else None
+[thinking]
+There's a very recent BBC story (11 Dec 2026) about skeletons found at the Tower of London — likely the most recent BBC News archaeology article. Search result is a Turkish TRT article citing BBC. Need the actual BBC article. Let me search for it in English.
+
+Also the Gujarati BBC article about Ethiopia elephant butchery (Dec 9) — but that's BBC Gujarati, not BBC News main.
+
+Let's search: "Tower of London skeletons BBC archaeologists elevator".
+
+[tool: javascript]
+const s = await search(['Tower of London skeletons archaeologists BBC December 2026','Tower of London excavation skeletons St Peter ad Vincula lift'], 10);
+console.log(JSON.stringify(s).slice(0,5000));
+
+[output: javascript]
+[{"ok":true,"query":"Tower of London skeletons archaeologists BBC December 2026","count":10,"results":[{"title":"هياكل عظمية في برج لندن تكشف جانباً خفياً من تاريخ القلعة الشهيرة - BBC News عربي","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.com","authority":4,"rerank_score":1.9907419681549072,"date":"2026-12-10T16:00:00+00:00","url":"https://www.bbc.com/arabic/articles/c804wy029pwlo","summary":"# علماء يحاولون حل لغز هياكل عظمية عثر عليها في برج لندن\n- Author, ريبيكا موريل وأليسون فرانسيس\nيحاول علماء حل لغز هياكل عظمية عثر عليها في برج لندن، لأكثر من 20 شخصاً، خلال أكبر عملية تنقيب شهدها القصر الملكي منذ 30 عاماً.\nوتعود الهياكل العظمية إلى فترة تمتد على مدى 600 عام، من القرن الحادي عشر، أي نحو الفترة التي شيد فيها البرج، وحتى القرن السابع عشر.\nوأُتيح لبي بي سي الاطلاع حصرياً على عمل فريق بحثي من جامعة كارديف، يعكف على تحليل العظام للتعرف على هوية هؤلاء الأشخاص، والكشف عن تفاصيل حياتهم والأمراض الفتاكة التي واجهوها.\nوعثر على الهياكل العظمية أثناء تركيب مصعد جديد خارج مدخل كنيسة القديس بطرس في القيود، في قلب البرج.\nوبعد مرور عام على أعمال التنقيب، يرينا ألفريد هوكينز، أمين المباني التاريخية، المكان الذي عثر فيه على العظام.\nتشتهر الكنيسة بقائمة الأسماء البارزة لشخصيات قطعت رؤوسها في برج لندن، ثم دفنت فيها.\nومن بين هؤلاء آن بولين وكاثرين هوارد، وهما اثنتان من زوجات الملك هنري الثامن، ومستشاره النافذ توماس كرومويل، والليدي جين غراي، التي أعدمت بعدما تولت عرش إنجلترا لمدة تسعة أيام.\nلكن هوكينز يقول إن العظام تعود، على الأرجح، إلى أشخاص من شريحة مختلفة تماماً من المجتمع، وهم الذين عاشوا وعملوا في البرج.\nوأوضح هوكينز: \"كان هناك حرفيون وإداريون وطهاة وكتبة\".\nوأضاف: \"كان المكان أشبه بقرية صغيرة داخل لندن، لها حركة سكانها وعائلاتها وقصصها الخاصة\".\nويأمل فريق جامعة كارديف في تغيير ذلك، إذ يبدأ الباحثون بترتيب كل هيكل عظمي بعناية، وفحص كل عظمة وتوثيقها.\nوتبدأ الدكتورة كاتي فيليس، المتخصصة في علم الآثار الحيوية، بفحص هيكل عظمي يعود إلى القرن الرابع عشر، لشاب في العشرينيات من عمره.\nوتوضح: \"نعلم أنه كان قوي البنية إلى حد كبير، لذا لا بد أنه كان يرفع أشياء ثقيلة، ويمكننا أن نرى أن مواضع اتصال عضلاته بالعظام كانت قوية للغاية\".\nوتتفحص فيليس أسنانه عن كثب، إذ تحتوي على كم هائل من المعلومات، وتقول: \"ربما كان يعاني آلاماً شديدة في أسنانه وقت وفاته، ما يرجح أنه كان مصاباً بعدوى نشطة\".\nوتطلعنا فيليس على هيكل عظمي آخر لامرأة عاشت في أوائل القرن الثالث عشر، وتجاوز عمرها 45 عاماً، حيث تظهر على محجري عينيها علامات تشير إلى أنها عانت من مشكلات صحية خلال طفولتها.\nوهناك أيضاً مؤشرات على إصابتها بالفصال العظمي (خشونة المفاصل) في الجزء السفلي من الرقبة.","snippet":"# علماء يحاولون حل لغز هياكل عظمية عثر عليها في برج لندن\nوأُتيح لبي بي سي الاطلاع حصرياً على عمل فريق بحثي من جامعة كارديف، يعكف على تحليل العظام للتعرف على هوية هؤلاء الأشخاص، والكشف عن تفاصيل حياتهم والأمراض الفتاكة التي واجهوها.\nفمن كانوا هؤلاء؟","content":""},{"title":"Descoperire neașteptată în Turnul Londrei. Peste 20 de persoane, găsite îngropate în vechea fortăreață","site_name":"Antena 3","site_icon":"https://cdn.deepseek.com/site-icons/antena3.ro","authority":3,"rerank_score":1.9589858055114744,"date":"2026-12-11T16:00:00+00:00","url":"https://www.antena3.ro/life/stiinta/descoperire-neasteptata-in-turnul-londrei-peste-20-de-persoane-gasite-ingropate-in-vechea-fortareata-814538.html","summary":"Laura Dinu\n4 minute de citit Publicat la 09:00 12 Dec 2026 Modificat la 09:00 12 Dec 2026\nO descoperire arheologică făcută anul trecut la Turnul Londrei îi ajută pe cercetători să reconstituie viețile unor oameni care au trăit în urmă cu sute de ani. Peste 20 de schelete au fost scoase la iveală în timpul celei mai ample săpături realizate la fostul palat regal din ultimii 30 de ani, potrivit BBC.\nO echipă de cercetători de la Universitatea Cardiff analizează acum osemintele pentru a afla cine au fost acești oameni, cum au trăit și de ce boli au suferit. BBC a primit acces la cercetările desfășurate de specialiști.\nScheletele au fost descoperite în apropierea intrării în Capela St Peter ad Vincula, aflată în interiorul complexului istoric. Săpăturile au fost făcute în timpul lucrărilor pentru instalarea unui lift.\n## Cine sunt oamenii ale căror rămășițe au fost descoperite\n Thomas Cromwell,... și Lady Jane Grey,\n## Oasele dezvăluie detalii despre bolile și viața oamenilor\nCercetătorii de la Universitatea Cardiff au început prin examinarea individuală a scheletelor. Fiecare os este analizat și înregistrat, pentru ca specialiștii să poată identifica indicii despre vârstă, starea de sănătate și activitățile persoanelor.\nDr. Katie Faillace, bioarheolog, a analizat printre primele rămășițele unui bărbat care a murit în secolul al XIV-lea, la vârsta de aproximativ 20 de ani.\nOasele indică faptul că acesta avea o musculatură bine dezvoltată și o forță fizică importantă, ceea ce sugerează că ar fi desfășurat activități care presupuneau ridicarea unor greutăți.\nBărbatul suferea probabil de o infecție dentară activă în momentul morții, care i-ar fi provocat dureri importante. Specialista nu consideră însă că aceasta a fost cau
 
 --- Step 11 ---
-switch_tab('A5904BFA2F49536570A2D4BD776B2576')
+[thinking]
+This is the story: Tower of London skeletons, BBC exclusive, by Rebecca Morelle and Alison Francis, published around 10-11 Dec 2026. That's very recent, and likely the most recent BBC News archaeology article.
+
+But wait — is this "archaeological discoveries"? Yes — skeletons found in excavation.
+
+However, is there a newer one (Dec 11-12)? Let's check the BBC News science page via search. Also try accessing the English BBC article. Search for title "Tower of London skeletons" English.
+
+Also need to verify most recent — could be another article from Dec 12. Let's search a few queries.
+
+Also attempt direct fetch of BBC article URL: perhaps bbc.com articles are served differently? The whole domain times out anyway. Try http_get on https://www.bbc.com/news/articles/... unknown ID. Search should reveal the English URL.
+
+Also try Wayback Machine as independent archive to fetch BBC English article. Let's check if web.archive.org accessible.
+
+[tool: javascript]
+const s = await search(['"Tower of London" skeletons Cardiff University BBC Rebecca Morelle','BBC News archaeology headlines this week December 2026'], 10);
+console.log(JSON.stringify(s).slice(0,4500));
+const w = await http_get_batch(['https://archive.org/wayback/available?url=bbc.com/news'], {maxChars:500}).catch(e=>[{ok:false,error:e.message}]);
+console.log(JSON.stringify(w).slice(0,500));
+
+[output: javascript]
+[{"ok":true,"query":"\"Tower of London\" skeletons Cardiff University BBC Rebecca Morelle","count":10,"results":[{"title":"Учени разгадават загадката на скелети, открити в Лондонската кула","site_name":"Vesti.bg","site_icon":"https://cdn.deepseek.com/site-icons/vesti.bg","authority":3,"rerank_score":1.5363961458206177,"date":"2026-12-10T16:00:00+00:00","url":"https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922","summary":"# Учени разгадават загадката на скелети, открити в Лондонската кула\nИзследователите търсят отговори за живота на обикновените хора в крепостта и смъртоносните болести, с които са се сблъсквали\n11 декември 2026, 16:28\nУ чените се опитват да разгадаят мистерията около скелети, открити в Tower of London, съобщава Би Би Си (BBC). Миналата година археолози разкриха останките на повече от 20 души при най-мащабните разкопки в кралския дворец от 30 години насам.\nСега екип от Cardiff University анализира костите, за да разбере кои са били тези хора, как са живели и от какви смъртоносни болести са страдали.\nСкелетите са открити при монтажа на нов асансьор точно пред входа на Chapel Royal of St Peter ad Vincula в сърцето на кулата. Параклисът е прочут с известните личности,\nзанаятчии, администратори, готвачи и писари. „Имаме мъже, имаме жени, имаме деца, имаме тийнейджъри“, посочва той и сравнява мястото с малко градче в рамките на London – със своите ежедневни движения, семейства и драми.\nЕкипът от университета в Кардиф започва работа, като внимателно подрежда скелетите и изследва всяка кост. Биоархеологът д-р Кейти Фейлас разглежда скелет от XIV век на млад мъж на около двайсет години. Здравите залавни места на мускулите му показват, че е бил силен и вероятно е извършвал тежък физически труд. Състоянието на зъбите му подсказва, че при смъртта си вероятно е изпитвал силна зъбобол и активна инфекция, но изследователката смята, че причината за кончината му може да е друга.\nТъй като е открит редом с други хора,... екипът планира да изпрати зъб за анализ на древна ДНК, за да провери дали той и останалите в същия пласт не са били заразени с чумата.\nФейлас показва и скелет на жена от началото на XIII век, живяла над 45 години. Белези по очните орбити показват, че като дете е била болна - признак за анемия или витаминен дефицит, който обаче е отшумял и тя е преживяла остатъка от живота си. По долната част на шията ѝ има и следи от остеоартроза, което според Фейлас може да се свърже с продължителна текстилна работа и дълго навеждане на главата.\nОпровержение за „принцовете от кулата“","snippet":"# Учени разгадават загадката на скелети, открити в Лондонската кула\nСега екип от Cardiff University анализира костите, за да разбере кои са били тези хора, как са живели и от какви смъртоносни болести са страдали.\nПараклисът е прочут с известните личности,","content":""},{"title":"Scientists try to solve mystery of skeletons unearthed at Tower of London","site_name":"Yahoo.co","site_icon":"https://cdn.deepseek.com/site-icons/yahoo.com","authority":2,"rerank_score":1.3003721237182615,"date":"2026-12-10T16:00:00+00:00","url":"https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html","summary":"# Scientists try to solve mystery of skeletons unearthed at Tower of London\nRebecca Morelle - Science Editor; Alison Francis - Senior Science Journalist\nScientists are attempting to solve a skeleton mystery at the Tower of London.\nLast year, archaeologists discovered the remains of more than 20 individuals in the biggest excavation at the Royal palace for 30 years.\nThe skeletons span 600 years, dating from the 11th Century, around the time the Tower was built, to the 17th Century.\nNow the BBC has been given exclusive access to the research team from Cardiff University as they analyse the bones to learn who these people were - finding out about their lives and the deadly diseases they faced.\nThe skeletons were uncovered while a new lift was being installed just outside the entrance to the Chapel of St Peter ad Vincula at the heart of the Tower.\nA year on from the dig, Alfred Hawkins, the curator of historic buildings, shows us where the bones were unearthed.\n\"We have men, we have women, we have children, we have teenagers,\" he told us.\nSo who were they?\nThe chapel is well-known for the roll call of famous names who were beheaded at the Tower and then buried there.\nBut Hawkins says the bones most likely belong to individuals fro
+[{"url":"https://archive.org/wayback/available?url=bbc.com/news","ok":false,"error":"TimeoutError: The operation was aborted due to timeout"}]
 
 --- Step 12 ---
-r = http_get("https://www.bbc.com/news/science_and_environment", timeout=30)
+[thinking]
+We have the full article content via Yahoo syndication of the BBC article (BBC-branded content republished). Yahoo is a syndicator — not a proxy, it's an independent publisher hosting the BBC article. That's fine as evidence but we should try to access BBC directly or via an archive.
+
+Let's try:
+1. Direct BBC URL: search for the English bbc.com URL. Maybe article id like c2r8...? Search result from Yahoo. Let's search "bbc.com/news/articles Tower of London skeletons".
+2. Try browser navigation to bbc.com article.
+
+Also confirm recency: the article published ~11 Dec 2026. Is there anything newer (Dec 11-12) about archaeology on BBC News? Let's search "BBC News" archaeology Dec 12 2026, and check BBC science/environment pages via search engine cached listing.
+
+Let me also read the Yahoo full article for detail.
+
+Plan this cell: fetch Yahoo article text (http_get_batch), search for bbc.com URL.
+
+[tool: javascript]
+const [y, s2] = await Promise.all([
+  http_get_batch(['https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html'], {maxChars:9000, terms:['Tower','skeleton','plague','DNA','Cardiff','Princes','significance']}),
+  search(['bbc.com/news/articles Tower of London skeletons mystery','BBC News archaeology discovery announced this week'], 10)
+]);
+console.log(y[0].ok, y[0].url);
+console.log((y[0].text||'').slice(0,6000));
+console.log('---SEARCH---');
+console.log(JSON.stringify(s2).slice(0,3000));
+
+[output: javascript]
+false https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html
+
+---SEARCH---
+[{"ok":true,"query":"bbc.com/news/articles Tower of London skeletons mystery","count":10,"results":[{"title":"هياكل عظمية في برج لندن تكشف جانباً خفياً من تاريخ القلعة الشهيرة - BBC News عربي","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.com","authority":4,"rerank_score":1.895473599433899,"date":"2026-12-10T16:00:00+00:00","url":"https://www.bbc.com/arabic/articles/c804wy029pwlo","summary":"# علماء يحاولون حل لغز هياكل عظمية عثر عليها في برج لندن\n- Author, ريبيكا موريل وأليسون فرانسيس\nيحاول علماء حل لغز هياكل عظمية عثر عليها في برج لندن، لأكثر من 20 شخصاً، خلال أكبر عملية تنقيب شهدها القصر الملكي منذ 30 عاماً.\nوتعود الهياكل العظمية إلى فترة تمتد على مدى 600 عام، من القرن الحادي عشر، أي نحو الفترة التي شيد فيها البرج، وحتى القرن السابع عشر.\nوأُتيح لبي بي سي الاطلاع حصرياً على عمل فريق بحثي من جامعة كارديف، يعكف على تحليل العظام للتعرف على هوية هؤلاء الأشخاص، والكشف عن تفاصيل حياتهم والأمراض الفتاكة التي واجهوها.\nوعثر على الهياكل العظمية أثناء تركيب مصعد جديد خارج مدخل كنيسة القديس بطرس في القيود، في قلب البرج.\nوبعد مرور عام على أعمال التنقيب، يرينا ألفريد هوكينز، أمين المباني التاريخية، المكان الذي عثر فيه على العظام.\nتشتهر الكنيسة بقائمة الأسماء البارزة لشخصيات قطعت رؤوسها في برج لندن، ثم دفنت فيها.\nومن بين هؤلاء آن بولين وكاثرين هوارد، وهما اثنتان من زوجات الملك هنري الثامن، ومستشاره النافذ توماس كرومويل، والليدي جين غراي، التي أعدمت بعدما تولت عرش إنجلترا لمدة تسعة أيام.\nلكن هوكينز يقول إن العظام تعود، على الأرجح، إلى أشخاص من شريحة مختلفة تماماً من المجتمع، وهم الذين عاشوا وعملوا في البرج.\nوأوضح هوكينز: \"كان هناك حرفيون وإداريون وطهاة وكتبة\".\nوأضاف: \"كان المكان أشبه بقرية صغيرة داخل لندن، لها حركة سكانها وعائلاتها وقصصها الخاصة\".\nويأمل فريق جامعة كارديف في تغيير ذلك، إذ يبدأ الباحثون بترتيب كل هيكل عظمي بعناية، وفحص كل عظمة وتوثيقها.\nوتبدأ الدكتورة كاتي فيليس، المتخصصة في علم الآثار الحيوية، بفحص هيكل عظمي يعود إلى القرن الرابع عشر، لشاب في العشرينيات من عمره.\nوتوضح: \"نعلم أنه كان قوي البنية إلى حد كبير، لذا لا بد أنه كان يرفع أشياء ثقيلة، ويمكننا أن نرى أن مواضع اتصال عضلاته بالعظام كانت قوية للغاية\".\nوتتفحص فيليس أسنانه عن كثب، إذ تحتوي على كم هائل من المعلومات، وتقول: \"ربما كان يعاني آلاماً شديدة في أسنانه وقت وفاته، ما يرجح أنه كان مصاباً بعدوى نشطة\".\nوتطلعنا فيليس على هيكل عظمي آخر لامرأة عاشت في أوائل القرن الثالث عشر، وتجاوز عمرها 45 عاماً، حيث تظهر على محجري عينيها علامات تشير إلى أنها عانت من مشكلات صحية خلال طفولتها.\nوهناك أيضاً مؤشرات على إصابتها بالفصال العظمي (خشونة المفاصل) في الجزء السفلي من الرقبة.","snippet":"- Author, ريبيكا موريل وأليسون فرانسيس\nوأُتيح لبي بي سي الاطلاع حصرياً على عمل فريق بحثي من جامعة كارديف، يعكف على تحليل العظام للتعرف على هوية هؤلاء الأشخاص، والكشف عن تفاصيل حياتهم والأمراض الفتاكة التي واجهوها.\nوقال لنا: \"لدينا رجال ونساء وأطفال ومراهقون\".","content":""},{"title":"Ученые пытаются разгадать тайну скелетов, обнаруженных в лондонском Тауэре - BBC News Русская служба","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.com","authorit
 
 --- Step 13 ---
-import os, json
+[thinking]
+Yahoo fetch failed. Need BBC English article content. Options: BBC Arabic/Russian versions accessible? Probably bbc.com domain times out entirely. Let's test one bbc.com arabic URL fetch.
+
+Alternatively, use search summaries for full content — search result summary includes substantial article content. But better: find an English syndication (e.g., Yahoo) via browser, or archive.today? Let's test browser nav to Yahoo article and bbc.com/arabic.
+
+Actually first: is this really the most recent? The article date ~11 Dec 2026 (published Dec 10/11). Today is Dec 12. It's likely the most recent archaeology article. But there may be another Dec 11 one. Let's check BBC's archaeology topic listing via search snippets (bbc.com/reel/topic/archaeology?page=... gave list up to Oct).
+
+Try searching news aggregator for "BBC" archaeology December 2026 recent.
+
+Also check bbc.com/news/science_and_environment reachability with a longer timeout in browser? The browser nav timeout is 20s. Could use page.evaluate fetch inside page? Also times out.
+
+Let me try browser to the Arabic BBC article and to Yahoo in one cell.
+
+[tool: javascript]
+try { await page.goto('https://www.bbc.com/arabic/articles/c804wy029pwlo'); } catch(e){ console.log('goto err', e.message); }
+console.log(await page.info().catch(e=>({err:e.message})));
+console.log((await page.read({maxChars:1500}).catch(e=>({text:'read err '+e.message}))).text?.slice(0,800));
+
+[output: javascript]
+goto err CDP Page.navigate exceeded 20000 ms; the action may have happened.
+{ url: 'chrome-error://chromewebdata/', title: 'www.bbc.com' }
+# This site can’t be reached
+
+**www.bbc.com** took too long to respond.
+
+Try:
+
+- Checking the connection
+- Checking the proxy and the firewall
+
+ERR_TIMED_OUT
+
+Reload
+
+Details
+
+[Navigation failed: net::ERR_TIMED_OUT]
 
 --- Step 14 ---
-draft = f"""MOST RECENT BBC NEWS ARTICLE ON AN ARCHAEOLOGICAL DISCOVERY
+[thinking]
+BBC blocked at network level in this environment. Record the blocker, use independent syndicated copies (Yahoo) and BBC's own multilingual pages... also blocked (same domain). Yahoo might work in browser.
 
-INFO     [browser_use.agent.service] completed in 15 steps, 79s
-future: <Future finished exception=ConnectionError('Client is stopping')>
-ConnectionError: Client is stopping
+Let's try Yahoo via browser.
 
-================================================================================
-FINAL ANSWER:
-MOST RECENT BBC NEWS ARTICLE ON AN ARCHAEOLOGICAL DISCOVERY
-===========================================================
-Article: "'Once-in-a-century' coin hoard to remain in county"
-Publisher/section: BBC News — Worcestershire / Hereford & Worcester
-Published: 2 December 2026 (06:21 UTC)
-URL: https://www.bbc.com/news/articles/cmqx5qre9vyvo
-Found via: BBC News Archaeology topic feed (https://www.bbc.com/news/topics/c1038wnxyy0t), read 3 Dec 2026. It was the newest discovery story on that feed — the single more recent item (17 hrs) was a Chilean court story about French athletes posing at the off-limits Atacama geoglyphs, which reports no new find.
+[tool: javascript]
+try { await page.goto('https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html'); } catch(e){ console.log('goto err', e.message); }
+console.log(await page.info().catch(e=>({err:e.message})));
+const t = await page.read({maxChars:12000, terms:['Tower','skeleton','plague','DNA','Princes','Cardiff']}).catch(e=>({text:'ERR '+e.message}));
+console.log((t.text||'').slice(0,8000));
 
-1. WHAT WAS FOUND (main findings)
----------------------------------
-- The Worcestershire Conquest Hoard: 1,368 Iron Age and Roman gold and silver coins, found in 2023 buried in a pot near Leigh and Bransford, Worcestershire; buried almost 2,000 years ago and never recovered.
-- Dated to about AD55, i.e. the Roman conquest period. Most coins are silver denarii minted in Rome; a single gold coin was struck by the Dobunni tribe, who lived in what is now Worcestershire before the conquest.
-- Scale: one of the largest Roman-conquest-era coin collections found in Britain and, according to adviser Dr Murray Andrews (UCL), "the largest hoard of precious metal coins from Nero's time in the entire Roman Empire" — coins "from Turkey all the way to Britain", some 200 years of coinage gathered into one pot.
-- Archaeologists believe the coins were brought into the region by the Roman army and were a considerable sum when buried. One theory: the hoard belonged to a wealthy local farmer who profited by supplying grain and livestock to Roman forces.
-- Found by members of the public, reported through the Portable Antiquities Scheme and declared treasure by the Worcestershire coroner in June 2024 — the third hoard found in the area in 25 years.
-- Valued at just under £200,000, it has now been acquired by Museums Worcestershire after a two-year fundraising campaign (public appeal launched a year ago; 100+ individual donors plus Art Fund, Arts Council England Purchase Grant Fund, Museums Association Beecroft Bequest and The Headley Trust).
-- Display: part of a major treasure exhibition at Worcester City Art Gallery & Museum from June 2027, later a permanent display at Worcestershire County Museum.
+[output: javascript]
+{ url: 'https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html', title: 'Yahoo' }
+[English](https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html#) | [繁體中文](https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html#) | [简体中文](https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html#)
 
-2. WHY IT MATTERS (significance)
--------------------------------
-- It is presented as evidence of Worcester's place in the expansion of the Roman Empire: Roman money and military supply reaching this part of Britain around AD55, and the economic spill-over to local people — the leading interpretation being a local producer growing wealthy by provisioning the army.
-- Its composition (Roman denarii plus an indigenous Dobunni gold coin, spanning ~200 years of imperial coinage) makes it a rare snapshot of how coinage circulated and was pooled in conquest-era Britain.
-- Its scale is exceptional: an adviser calls it a "once-in-a-century" find and the largest Nero-era precious-metal hoard in the Roman Empire; curators highlight the size, condition and findspot of the coins and "the stories that they tell".
-- The treasure process and the fundraising campaign kept it in the county: senior curator Dr Deborah Fox said a three-month display of part of the hoard drew more museum visitors than any comparable period on record, and the acquisition guarantees public and research access in Worcestershire.
+As of November 1st, 2021 Yahoo’s suite of services will no longer be accessible from mainland China. Yahoo products and services remain unaffected in all other global locations. We thank you for your support and readership.
 
-SOURCES
--------
-- BBC News article (observed): https://www.bbc.com/news/articles/cmqx5qre9vyvo
-- BBC News Archaeology topic index (ordering observed): https://www.bbc.com/news/topics/c1038wnxyy0t
+[Document HTTP 403: https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html]
+[Current tab: B551AC4A83D3148E950C7D5CC162E10C | 1 tabs | https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html Yahoo]
 
-Note: quotes and superlatives ("largest ... in the entire Roman Empire", "once-in-a-century") are attributed in the article to Dr Murray Andrews; other figures (1,368 coins, AD55, £200,000, June 2027) are as reported by BBC News.
+--- Step 15 ---
+[thinking]
+Yahoo 403. Search summaries give good content though. The Yahoo search summary contains a chunk of the article. Let's use search queries targeted to different sections and gather snippet/summary text from multiple results (various languages, e.g., BBC Arabic, BBC Russian, BBC Chinese which are on bbc.com but the search engine has indexed them).
+
+Alternatively, find other republications: Vesti.bg (Bulgarian), Antena3 (Romanian), TRT (Turkish). Those are independent publishers summarizing BBC. Combined with search snippets of the BBC article in multiple languages, we can compose findings.
+
+Better: search for specific title to get full summary text: "Scientists try to solve mystery of skeletons unearthed at Tower of London" — the search result summary may include nearly the whole article. Let's run several searches and dump complete summaries.
+
+Also verify no newer BBC archaeology article: search queries like "BBC News" "archaeologists" published Dec 12 2026.
+
+Let me also check whether another archive like archive.ph is accessible. Probably not needed.
+
+Run a batch of searches.
+
+[tool: javascript]
+const qs = [
+ 'Scientists try to solve mystery of skeletons unearthed at Tower of London',
+ 'BBC News archaeologists discover December 2026',
+ 'Tower of London skeletons Princes in the Tower DNA plague BBC'
+];
+const res = await search(qs, 8);
+res.forEach((r,i)=>{
+  console.log('=== Q'+i);
+  r.results.slice(0,6).forEach(x=>{ console.log('*', x.date, x.url); console.log((x.summary||x.snippet||'').slice(0,1200)); });
+});
+
+[output: javascript]
+=== Q0
+* 2026-12-11T16:00:00+00:00 https://www.antena3.ro/life/stiinta/descoperire-neasteptata-in-turnul-londrei-peste-20-de-persoane-gasite-ingropate-in-vechea-fortareata-814538.html
+Laura Dinu
+O descoperire arheologică făcută anul trecut la Turnul Londrei îi ajută pe cercetători să reconstituie viețile unor oameni care au trăit în urmă cu sute de ani. Peste 20 de schelete au fost scoase la iveală în timpul celei mai ample săpături realizate la fostul palat regal din ultimii 30 de ani, potrivit BBC.
+O echipă de cercetători de la Universitatea Cardiff analizează acum osemintele pentru a afla cine au fost acești oameni, cum au trăit și de ce boli au suferit. BBC a primit acces la cercetările desfășurate de specialiști.
+Scheletele au fost descoperite în apropierea intrării în Capela St Peter ad Vincula, aflată în interiorul complexului istoric. Săpăturile au fost făcute în timpul lucrărilor pentru instalarea unui lift.
+## Cine sunt oamenii ale căror rămășițe au fost descoperite
+ Thomas Cromwell,
+## Oasele dezvăluie detalii despre bolile și viața oamenilor
+Cercetătorii de la Universitatea Cardiff au început prin examinarea individuală a scheletelor. Fiecare os este analizat și înregistrat, pentru ca specialiștii să poată identifica indicii despre vârstă, starea de sănătate și activitățile persoanelor.
+Dr. Katie Faillace, bioarheolog, a analizat printre primele rămă
+* 2026-12-10T16:00:00+00:00 https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922
+# Учени разгадават загадката на скелети, открити в Лондонската кула
+Изследователите търсят отговори за живота на обикновените хора в крепостта и смъртоносните болести, с които са се сблъсквали
+11 декември 2026, 16:28
+У чените се опитват да разгадаят мистерията около скелети, открити в Tower of London, съобщава Би Би Си (BBC). Миналата година археолози разкриха останките на повече от 20 души при най-мащабните разкопки в кралския дворец от 30 години насам.
+Сега екип от Cardiff University анализира костите, за да разбере кои са били тези хора, как са живели и от какви смъртоносни болести са страдали.
+Скелетите са открити при монтажа на нов асансьор точно пред входа на Chapel Royal of St Peter ad Vincula в сърцето на кулата. Параклисът е прочут с известните личности,
+Според уредника на исторически сгради Алфред Хокинс костите най-вероятно принадлежат на съвсем различен прослой на обществото - хората, които са живели и работили на място: занаятчии, администратори, готвачи и писари. „Имаме мъже, имаме жени, имаме деца, имаме тийнейджъри“, посочва той и сравнява мястото с малко градче в рамките на London – със своите ежедневни движения, семейства и драми.
+Екипът от университета в Кардиф з
+* 2026-12-11T16:00:00+00:00 https://www.bbc.com/russian/articles/c8y5xvdgrldzo?at_medium=RSS&at_campaign=rss
+# Тайна 20 скелетов. В лондонском Тауэре в течение 600 лет хоронили людей, ученые пытаются узнать, почему
+- Автор, Ребекка Морелле, научный редактор, и Элисон Фрэнсис, старший научный журналист
+Группа исследователей из Университета Кардиффа рассказала Би-би-си о своей работе с останками более 20 человек, которые были в прошлом году обнаружены при раскопках в лондонском Тауэре.
+Найденные останки относятся к очень разным эпохам: некоторые из них датируются XI веком, примерно тем периодом, когда Тауэр был построен, а некоторых похоронили через 500 лет после этого, в XVII веке.
+Журналисты Би-би-си поговорили с группой исследователей Университета Кардиффа, которые изучают останки и пытаются узнать, кем были эти люди, как они жили и какими смертельными болезнями страдали.
+Скелеты были найдены, когда в Тауэре устанавливали новый лифт: работы велись в самом центре крепости, около Капеллы Святого Петра в оковах.
+Спустя год после их обнаружения куратор исторических зданий Альфред Хокинс показывает нам, где именно находились могилы. «Здесь есть мужчины, есть женщины и есть подростки», — сказал он нам.
+Однако, по мнению Хокинса, недавно найденные останки, вероятнее всего, принадлежали людям из
+* 2026-12-10T16:00:00+00:00 https://www.bbc.com/arabic/articles/c804wy029pwlo
+# علماء يحاولون حل لغز هياكل عظمية عثر عليها في برج لندن
+- Author, ريبيكا موريل وأليسون فرانسيس
+يحاول علماء حل لغز هياكل عظمية عثر عليها في برج لندن، لأكثر من 20 شخصاً، خلال أكبر عملية تنقيب شهدها القصر الملكي منذ 30 عاماً.
+وتعود الهياكل العظمية إلى فترة تمتد على مدى 600 عام، من القرن الحادي عشر، أي نحو الفترة التي شيد فيها البرج، وحتى القرن السابع عشر.
+وأُتيح لبي بي سي الاطلاع حصرياً على عمل فريق بحثي من جامعة كارديف، يعكف على تحليل العظام للتعرف على هوية هؤلاء الأشخاص، والكشف عن تفاصيل حياتهم والأمراض الفتاكة التي واجهوها.
+وعثر على الهياكل العظمية أثناء تركيب مصعد جديد خارج مدخل كنيسة القديس بطرس في القيود، في قلب البرج.
+وبعد مرور عام على أعمال التنقيب، يرينا ألفريد هوكينز، أمين المباني التاريخية، المكان الذي عثر فيه على العظام.
+لكن هوكينز يقول إن العظام تعود، على الأرجح، إلى أشخاص من شريحة مختلفة تماماً من المجتمع، وهم الذين عاشوا وعملوا في البرج.
+ويأمل فريق جامعة كارديف في تغيير ذلك، إذ يبدأ الباحثون بترتيب كل هيكل عظمي بعناية، وفحص كل عظمة وتوثيقها.
+وتبدأ الدكتورة كاتي فيليس، المتخصصة في علم الآثار الحيوية، بفحص هيكل عظمي يعود إلى القرن الرابع عشر، لشاب في العشرينيات من عمره.
+وتوضح: "نعلم أنه كان قوي البنية إلى حد كبير، لذا لا بد أنه كان يرفع أشياء ثقيلة، ويمكننا أن نرى أن موا
+* 2025-08-20T16:00:00+00:00 https://www.nationalgeographic.cz/historie/londynsky-tower-masovy-hr
+... [Truncated. Omitted 12540 chars; full captured output: <EVAL_WORKSPACE> News--27/agent/workspace/.browser-use/cells/0015.txt] ...
+العظام.
+فمن كانوا هؤلاء؟
+تشتهر الكنيسة بقائمة الأسماء البارزة لشخصيات قطعت رؤوسها في برج لندن، ثم دفنت فيها.
+ومن بين هؤلاء آن بولين وكاثرين هوارد، وهما اثنتان من زوجات الملك هنري الثامن، ومستشاره النافذ توماس كرومويل، والليدي جين غراي، التي أعدمت بعدما تولت عرش إنجلترا لمدة تسعة أيام.
+لكن هوكينز يقول إن العظام تعود، على الأرجح، إلى أشخاص من شريحة مختلفة تماماً من المجتمع، وهم الذين عاشوا وعملوا في البرج.
+وأوضح هوكينز: "كان هناك حرفيون وإداريون وطهاة وكتبة".
+وتا
+... [truncated 3333 chars] ...
+ насам.
+Сега екип от Cardiff University анализира костите, за да разбере кои са били тези хора, как са живели и от какви смъртоносни болести са страдали.
+Скелетите са открити при монтажа на нов асансьор точно пред входа на Chapel Royal of St Peter ad Vincula в сърцето на кулата. Параклисът е прочут с известните личности,
+Според уредника на исторически сгради Алфред Хокинс костите най-вероятно принадлежат на съвсем различен прослой на обществото - хората, които са живели и работили на място:
+Следи от тежък труд, Черната смърт и болести в детството
+Екипът от университета в Кардиф започва работа, като внимателно подрежда скелетите и изследва всяка кост. Биоархеолог
+* 2026-12-10T16:00:00+00:00 https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/
+# Scientists try to solve mystery of skeletons unearthed at Tower of London
+Scientists are attempting to solve a skeleton mystery at the Tower of London.
+Last year, archaeologists discovered the remains of more than 20 individuals in the biggest excavation at the Royal palace for 30 years.
+The skeletons span 600 years, dating from the 11th Century, around the time the Tower was built, to the 17th Century.
+Now the BBC has been given exclusive access to the research team from Cardiff University as they analyse the bones to learn who these people were – finding out about their lives and the deadly diseases they faced.
+The skeletons were uncovered while a new lift was being installed just outside the entrance to the Chapel of St Peter ad Vincula at the heart of the Tower.
+A year on from the dig, Alfred Hawkins, the curator of historic buildings, shows us where the bones were unearthed.
+So who were they?
+The chapel is well-known for the roll call of famous names who were beheaded at the Tower and then buried there.
+They include Anne Boleyn and Catherine Howard – two of Henry VIII’s wives – the King’s powerful adviser Thomas Cromwell, and Lady Jane Grey who was executed after a nine-day
+
+--- Step 16 ---
+[thinking]
+The Ghana Report republished the full BBC article in English. Let's fetch that page for full text. Also the Russian BBC version seems full — but bbc.com blocked; maybe http_get works? No, blocked.
+
+Fetch theghanareport.com article. Also maybe more copies for cross-check.
+
+Also verify recency: is there a newer BBC archaeology piece on Dec 11/12? This article is dated Dec 11 (BBC Russian) — likely most recent.
+
+Let's fetch Ghana Report full text.
+
+[tool: javascript]
+const g = await http_get_batch(['https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/'], {maxChars:12000});
+console.log(g[0].ok, g[0].url, g[0].text?.length, g[0].path);
+console.log((g[0].text||'').slice(0,10000));
+
+[output: javascript]
+false https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/ undefined undefined
+
+--- Step 17 ---
+[thinking]
+http_get_batch failed (maybe blocked). Try browser navigation to that page. Or find another syndicated copy. Let's try browser.
+
+Also, could use search summary with a targeted query to get remaining article parts (the search tool summary seems to include significant chunk). Let's do both: browser to ghanareport, and search for the article's later parts (plague, Princes).
+
+[tool: javascript]
+try { await page.goto('https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/'); } catch(e){ console.log('goto err', e.message); }
+console.log(await page.info().catch(e=>({err:e.message})));
+const t = await page.read({maxChars:12000}).catch(e=>({text:'ERR '+e.message}));
+console.log((t.text||'').slice(0,9000));
+
+[output: javascript]
+{
+  url: 'https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/',
+  title: 'Scientists try to solve mystery of skeletons unearthed at Tower of London - The Ghana Report'
+}
+
+
+[Current tab: B551AC4A83D3148E950C7D5CC162E10C | 1 tabs | https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/ Scientists try to solve mystery of skeletons unearthed ]
+
+--- Step 18 ---
+[thinking]
+page.read returned empty (maybe consent/JS). Let's evaluate document.body.innerText.
+
+[tool: javascript]
+const txt = await page.evaluate(()=>document.body.innerText);
+console.log(txt.length);
+console.log(txt.slice(0,8000));
+
+[output: javascript]
+7306
+Home
+News
+Politics
+Business
+Entertainment
+Sports
+Lifestyle
+Opinion
+World
+Scientists try to solve mystery of skeletons unearthed at Tower of London
+By
+BBC
+24 Hours Ago
+SHARE
+
+Scientists are attempting to solve a skeleton mystery at the Tower of London.
+
+Last year, archaeologists discovered the remains of more than 20 individuals in the biggest excavation at the Royal palace for 30 years.
+
+The skeletons span 600 years, dating from the 11th Century, around the time the Tower was built, to the 17th Century.
+
+- Advertisement -
+
+Now the BBC has been given exclusive access to the research team from Cardiff University as they analyse the bones to learn who these people were – finding out about their lives and the deadly diseases they faced.
+
+When you think of the Tower of London, you might well picture the Crown Jewels, Kings and Queens, prisoners – and of course the very public executions.
+
+But the extraordinary discovery is bringing to light a hidden side to this world-famous site.
+
+ EU delays retaliatory trade tariffs against US
+ South Africa Zuma riots: Armed police protect food deliveries
+ US says Israel hasn’t breached its law against blocking aid in Gaza
+ Algeria appoints university professor Abdelaziz Djerad as prime minister
+
+The skeletons were uncovered while a new lift was being installed just outside the entrance to the Chapel of St Peter ad Vincula at the heart of the Tower.
+
+A year on from the dig, Alfred Hawkins, the curator of historic buildings, shows us where the bones were unearthed.
+
+- Advertisement -
+
+“We have men, we have women, we have children, we have teenagers,” he told us.
+
+So who were they?
+
+The chapel is well-known for the roll call of famous names who were beheaded at the Tower and then buried there.
+
+They include Anne Boleyn and Catherine Howard – two of Henry VIII’s wives – the King’s powerful adviser Thomas Cromwell, and Lady Jane Grey who was executed after a nine-day reign as Queen of England.
+
+But Hawkins says the bones most likely belong to individuals from a very different section of society: the people who lived and worked at the Tower.
+
+“There would be craftspeople, there would be administrators, cooks, clerks,” Hawkins explained.
+
+“So this really would be like a little village within London, with its own comings and goings, its own families, its own dramas.
+
+“We know a lot about Anne Boleyn. We know a lot about Catherine Howard, but what we don’t know a lot about are the everyday people of the medieval and Tudor world.”
+
+The Cardiff University team hopes to change that. They start by carefully laying out each skeleton, examining and recording every bone.
+
+Dr Katie Faillace, a bioarchaeologist, starts with a skeleton dating to the 14th Century. It is a young male in his twenties.
+
+“We know that he was pretty strong, so he must have been doing some sort of heavy lifting. We can see his muscle attachments are really robust,” she explains.
+
+Faillace looks closely at his teeth, which contain a wealth of information.
+
+“He was probably experiencing quite a bit of dental pain at the moment when he died, so that was probably an active infection,” she says.
+
+But she does not think this killed him. Instead there may have been another chilling reason for his death.
+
+He was found alongside others who seem to have been buried in a hurry. Faillace tells us this period “is around the same time as the Black Death”.
+
+“So what we’re going to do is take one tooth and send it off for ancient DNA testing to look for the bacteria and see if this person, as well as the other individuals in that layer, had the Black Death infection.”
+
+Faillace shows us another skeleton, a woman from the early 13th Century who was over 45.
+
+She has marks on her eye sockets showing she was unwell during childhood.
+
+“This is a symptom of anaemia or a vitamin deficiency, but that’s healed and she’s overcome that to go on for the rest of her life,” says Faillace.
+
+There are also signs that she had developed osteoarthritis in her lower neck.
+
+“Medieval women would have engaged in a lot of textile work, so it’s really easy to kind of develop a story about close working, bending the neck quite a bit or for long periods of time,” says Faillace.
+
+After the initial examination of each skeleton, the next step will be to carry out a raft of tests.
+
+The hope is to unravel each individual’s whole life history, from the cradle to the grave.
+
+“By telling each biography, we can start to build up a picture of what life in the Tower was like for normal-ish people,” says Faillace.The discovery of these skeletons may have started you thinking about another of the Tower’s mysteries: the fate of the two princes who were once next in line to the throne.
+
+Their uncle – who became King Richard III in 1483 – was suspected of murdering them. So could the remains at the chapel be them?
+
+Hawkins says he’s very confident that’s not the case.
+
+“It doesn’t appear that we have any burials of the correct age or sex for that period,” he says.
+
+“We’re much more content with the answer that these are parish burials for the community of the Tower.”
+
+Once the research is complete, the bones will be re-interred in the chapel’s crypt.
+
+There’s a lot of work ahead, but for Hawkins this is a unique opportunity to learn about the people who played such a vital role in the daily life of the fortress.
+
+“I don’t blame anyone for coming to the Tower and thinking: ‘Ah, this is some sort of macabre den of treason and treachery’, but that is the punctuation in a much longer, much grander story about day-to-day life,” he tells us.
+
+ Haiti president assassinated
+ Pakistan appeals to world for aid amid flood crisis
+ Nigeria offers free Caesareans to poorer women
+ Russia’s soldiers bringing wartime violence back home
+ US urges Uganda to reconsider new anti-LGBT law
+Support
+PRIVACY NOTICE
+YOUR PRIVACY RIGHTS
+INTEREST-BASE ADS
+New
+TERMS OF USE
+OUR SITE MAP
+Share This Article
+PREVIOUS ARTICLE
+Ghana replaces flawed visa system which researchers found vulnerable to hackers
+NEXT ARTICLE
+5 ways to protect the environment
+Leave a Comment
+
+Your email address will not be published. Required fields are marked *
+
+Save my name, email, and website in this browser for the next time I comment.
+
+Recommended
+NPP refers Owusu Amankwah to disciplinary committee over BoG remarks
+News
+Politics
+NCA directs MTN to compensate 2.8 million customers over network outage
+News
+Tuesday: Advertised Jobs In Newspapers Today
+News
+Wednesday: Advertised Jobs In Newspapers Today
+News
+Mahama directs retiring government appointees to vacate office
+News
+//
+We influence 20 million users and is the number one business and technology news network on the planet
+You May also Like 
+World
+German ministers quizzed over nuclear phase out ‘deception’
+3 Years Ago
+World
+France says Mali’s arrest of embassy worker on coup charges ‘unfounded’
+1 Year Ago
+World
+US panel approves Trump’s design for massive arch in Washington, DC
+8 Months Ago
+World
+Can US charm offensive woo continent from China?
+4 Years Ago
+
+The Ghana Report delivers timely, reliable, and engaging news on politics, business, sports, and culture across Ghana and beyond.
+
+Facebook
+ 
+X-twitter
+ 
+Instagram
+Quick Links 
+Home
+News
+Politics
+Business
+Entertainment
+Sports
+Lifestyle
+Opinion
+
+© The Ghana Report. All Rights Reserved.
+
+[Page text: .browser-use/sources/616177dd6762a6f30763134e173cf2c04462e21486ce4eb93a74a92f7a21f25b.txt | https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/]
+
+--- Step 19 ---
+[thinking]
+We have full BBC article text via syndication. Now confirm it is the most recent BBC News archaeology article. Search for anything newer (Dec 11-12). Also consider "BBC News" articles about archaeological discoveries could be published Dec 11. Let's run searches with date filters-ish queries: "BBC archaeology 12 December 2026", "BBC News Roman", "BBC News Viking", etc. Also maybe check BBC's Science & Environment index via search engine query.
+
+Also I want the canonical BBC English URL ideally. Search "Scientists try to solve mystery of skeletons unearthed at Tower of London bbc.com/news/articles". Might not appear. We can note BBC article by Rebecca Morelle & Alison Francis, 11 Dec 2026, with syndicated copy URL.
+
+Also try Bing/Google? Only search tool available. Let's try fetching Google News RSS? Might be blocked.
+
+Try direct bbc.com article URL patterns: bbc.com/news/articles/c... unknown. Could search site:bbc.com "Tower of London" skeletons news article.
+
+Let's run a batch of searches for verification of recency + canonical URL.
+
+[tool: javascript]
+const qs = [
+ 'site:bbc.com/news "Tower of London" skeletons',
+ '"bbc.com/news/articles" "Tower of London" skeletons 2026',
+ 'BBC News archaeology discovery 11 December 2026',
+ 'BBC News archaeologists find remains news this week'
+];
+const r = await search(qs, 8);
+r.forEach((x,i)=>{ console.log('== Q'+i); x.results.slice(0,8).forEach(y=>console.log(y.date, y.url, '|', (y.title||'').slice(0,110))); });
+
+[output: javascript]
+== Q0
+2025-07-21T16:00:00+00:00 https://www.bbc.com/news/articles/cp3kge31erlo#1 | Canterbury church seeks to exhume severed head of saint
+2017-12-19T16:00:00+00:00 https://www.bbc.com/news/uk-scotland-highlands-islands-42426484#1 | Forensic results could end speculation on Old Fox's bones
+2018-01-17T16:00:00+00:00 https://www.bbc.com/news/uk-scotland-highlands-islands-42734759#1 | Headless woman twist to Highlands mystery of The Old Fox
+2018-02-05T16:00:00+00:00 https://www.bbc.com/news/uk-scotland-highlands-islands-42959128#1 | 'Right coffin' opened in Highland clan chief mystery
+2017-10-04T16:00:00+00:00 https://www.bbc.com/news/uk-scotland-highlands-islands-41483134#1 | Forensic scientist hopes to end Old Fox mystery
+2016-11-24T16:00:00+00:00 https://www.bbc.com/news/live/uk-england-essex-38102717#1 | BBC Local Live: Essex
+2019-01-27T16:00:00+00:00 https://www.bbc.com/news/uk-scotland-highlands-islands-47027975#1 | Woman found in Old Fox casket may have been from London
+2015-06-19T16:00:00+00:00 https://www.bbc.com/news/magazine-33184094#1 | What makes a great museum?
+== Q1
+2026-12-10T16:00:00+00:00 https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922 | Учени разгадават загадката на скелети, открити в Лондонската кула
+2026-12-10T16:00:00+00:00 https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/ | Scientists try to solve mystery of skeletons unearthed at Tower of London - The Ghana Report
+2026-11-11T16:00:00+00:00 https://federalna.ba/misterija-kostura-u-londonskom-tornju-naucnici-istrazuju-skrivenu-historiju-cuvene-kraljevske-tvrdave-jmvhm | Misterija kostura u Londonskom tornju: Naučnici istražuju skrivenu historiju čuvene kraljevske tvrđave
+2026-09-04T16:00:00+00:00 https://www.express.co.uk/news/royal/2240023/king-charles-royal-family-mystery#1 | King Charles 'supportive' of solving one of the biggest royal mysteries
+2026-02-11T16:00:00+00:00 https://www.ecoticias.com/en/archaeologists-discover-forgotten-burials-containing-medieval-skeletons-beneath-the-chapel-at-the-tower-of-london-and-some-may-be-victims-of-the-black-death/27054/#1 | Archaeologists discover forgotten burials containing medieval skeletons beneath the chapel at the Tower of Lon
+2026-12-10T16:00:00+00:00 https://www.gbnews.com/science/archaeology-breakthrough-scientists-skeleton-london-mystery | Scientists try to solve mystery of skeletons unearthed at Tower of London
+2026-12-10T16:00:00+00:00 https://www.bbc.co.uk/programmes/p0psrxh3 | BBC World Service - Global News Podcast, Passport hacker: 'I wanted to expose security risk'
+null https://local.newsbreak.com:443/mens-journal-561401/4155871074035-archaeologists-are-unearthing-the-tower-of-london-s-secrets#1 | Archaeologists Are Unearthing the Tower of London's Secrets - NewsBreak
+== Q2
+2026-12-10T16:00:00+00:00 https://www.trthaber.com/haber/dunya/bilim-insanlari-londra-kulesinde-cikarilan-iskeletlerin-gizemini-cozmeye-calisiyor-966208.html | Bilim insanları Londra Kulesi'nde çıkarılan iskeletlerin gizemini çözmeye çalışıyor
+2026-12-10T16:00:00+00:00 https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922 | Учени разгадават загадката на скелети, открити в Лондонската кула
+2026-12-10T16:00:00+00:00 https://special.azertag.az/az/xeber/4547568 | London qalasında aşkarlanan skeletlərlə bağlı araşdırma aparılır
+2026-12-10T16:00:00+00:00 https://www.unian.net/science/drevnee-stounhendzha-na-tysyachi-let-kakie-tayny-skryvayut-pamyatniki-v-turcii-13588017.html | Древнее Стоунхенджа на тысячи лет: ученые раскрыли, какие тайны скрывают памятники в Турции
+2026-12-10T16:00:00+00:00 https://www.unian.ua/science/u-turechchini-viyavili-kam-yani-zobrazhennya-vikom-11-tisyach-rokiv-shcho-vdalosya-z-yasuvati-arheologam-13588125.html | На тисячі років давніші за Стоунхендж: учені розкрили, які таємниці приховують пам’ятки в Туреччині
+2026-12-10T16:00:00+00:00 https://www.dnevnik.si/novice/svet/znanstveniki-poskusajo-razvozlati-skrivnost-okostij-odkritih-v-londonskem-towerju-2846972/ | Znanstveniki poskušajo razvozlati skrivnost okostij, odkritih v londonskem Towerju
+2026-12-10T16:00:00+00:00 https://www.xn--anadoluajans-d5b.gov.tr/en/middle-east/egypt-discovers-king-sahure-s-burial-chamber-dating-back-over-4-500-years/4156203 | Egypt discovers King Sahure’s burial chamber dating back over 4,500 years
+2026-12-10T16:00:00+00:00 https://www.news.com.au/breaking-news/huge-medieval-church-unearthed-in-sudan-after-centuries/news-story/e2dea4815274b16ef8f0eb855bc9d06a | Huge medieval church unearthed in Sudan after centuries
+== Q3
+null https://www.bbc.com/news/england/cumbria?_x_tr_sch=http#1 | Cumbria | Latest News & Updates | BBC News
+2026-12-11T16:00:00+00:00 https://www.bbc.com/russian/articles/c8y5xvdgrldzo?at_medium=RSS&at_campaign=rss | Ученые пытаются разгадать тайну скелетов, обнаруженных в лондонском Тауэре - BBC News Русская служба
+2026-12-09T16:00:00+00:00 https://www.bbc.com/gujarati/articles/c5gm3dym387vo#1 | ડાયનોસોર જેટલા વજનદાર હાથીનાં હાડકાંએ ખોલ્યું 25 લાખ વર્ષ જૂનું રહસ્ય: આદિમાનવ કેવી રીતે ખાતા વિશાળ હાથીનું મા
+2026-12-11T16:00:00+00:00 https://www.antena3.ro/life/stiinta/descoperire-neasteptata-in-turnul-londrei-peste-20-de-persoane-gasite-ingropate-in-vechea-fortareata-814538.html | Descoperire neașteptată în Turnul Londrei. Peste 20 de persoane, găsite îngropate în vechea fortăreață
+2026-12-10T16:00:00+00:00 https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922 | Учени разгадават загадката на скелети, открити в Лондонската кула
+2026-12-11T16:00:00+00:00 https://unimedia.info/ro/news/897cc1041bc21892/mister-vechi-de-secole-la-turnul-londrei-ramasitele-a-peste-20-de-oameni-scoase-la-iveala.html?utm_source=rss&utm_medium=rss&utm_campaign=rss | Mister vechi de secole la Turnul Londrei. Rămășițele a peste 20 de oameni, scoase la iveală
+2026-12-10T16:00:00+00:00 https://worldnews.whatfinger.com/2026/12/11/skeletons-unearthed-at-the-tower-of-london-who-were-they-bbc-news/ | Skeletons unearthed at the Tower of London. Who were they? | BBC News - World News
+2026-12-10T16:00:00+00:00 https://www.dnevnik.si/novice/svet/znanstveniki-poskusajo-razvozlati-skrivnost-okostij-odkritih-v-londonskem-towerju-2846972/ | Znanstveniki poskušajo razvozlati skrivnost okostij, odkritih v londonskem Towerju
+
+--- Step 20 ---
+[thinking]
+There's a result: worldnews.whatfinger.com — "Skeletons unearthed at the Tower of London. Who were they? | BBC News" dated 2026-12-11, likely a mirror of the BBC article with the BBC video title. That confirms BBC News published it ~11 Dec 2026.
+
+Also check whether there's a newer BBC archaeology story—maybe on Dec 12. But this one appears to be latest, dated Dec 11. Consider also BBC Gujarati Dec 9 (Ethiopia butchered elephant) — older.
+
+I should also try to verify via BBC's own site — blocked. Record blocker.
+
+Let's also check gbnews article (Dec 10) and the whatfinger page for confirmation and title. Also maybe check BBC Reel archaeology topic page? Blocked.
+
+Let's see if there's any BBC article dated later than Dec 11 about archaeological discoveries. Query "BBC" archaeology 12 December 2026 top news — searching broadly.
+
+Additionally maybe "BBC News" had an article about "oldest shipwreck" Nov/Dec. Search "BBC News" archaeology news last 24 hours.
+
+Let's do a couple more searches and fetch gbnews/whatfinger for corroboration.
+
+[tool: javascript]
+const qs = [
+ 'BBC News archaeology discovery 12 December 2026',
+ 'BBC News "archaeologists" news 11 December 2026',
+ 'Skeletons unearthed at the Tower of London Who were they BBC News'
+];
+const r = await search(qs, 10);
+r.forEach((x,i)=>{ console.log('== Q'+i); x.results.slice(0,10).forEach(y=>console.log(y.date, y.url, '|', (y.title||'').slice(0,120))); });
+
+[output: javascript]
+== Q0
+2026-12-11T16:00:00+00:00 https://www.antena3.ro/life/stiinta/descoperire-neasteptata-in-turnul-londrei-peste-20-de-persoane-gasite-ingropate-in-vechea-fortareata-814538.html | Descoperire neașteptată în Turnul Londrei. Peste 20 de persoane, găsite îngropate în vechea fortăreață
+2026-12-11T16:00:00+00:00 https://www.bbc.com/russian/articles/c8y5xvdgrldzo?at_medium=RSS&at_campaign=rss | Ученые пытаются разгадать тайну скелетов, обнаруженных в лондонском Тауэре - BBC News Русская служба
+2026-12-09T16:00:00+00:00 https://magyarhirlap.hu/tortenelem/20261210-torokorszag-11-000-eves-rejtelyei-kobe-vesve | Törökország 11 000 éves rejtélyei kőbe vésve
+2026-12-10T16:00:00+00:00 https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922 | Учени разгадават загадката на скелети, открити в Лондонската кула
+2026-12-10T16:00:00+00:00 https://www.unian.net/science/drevnee-stounhendzha-na-tysyachi-let-kakie-tayny-skryvayut-pamyatniki-v-turcii-13588017.html | Древнее Стоунхенджа на тысячи лет: ученые раскрыли, какие тайны скрывают памятники в Турции
+2026-12-11T16:00:00+00:00 https://epaper.dawn.com/DetailImage.php?StoryImage=12_12_2026_011_003 | Dec 12, 2026 | Huge mediaeval church unearthed in Sudan
+2026-12-10T16:00:00+00:00 https://www.trthaber.com/haber/dunya/bilim-insanlari-londra-kulesinde-cikarilan-iskeletlerin-gizemini-cozmeye-calisiyor-966208.html | Bilim insanları Londra Kulesi'nde çıkarılan iskeletlerin gizemini çözmeye çalışıyor
+2026-12-11T16:00:00+00:00 https://www.etvbharat.com/en/videos/6500-year-old-mummy-unearthed-in-peruvian-capital-lima-enn26121203018 | 6,500-Year-Old Mummy Unearthed In Peruvian Capital Lima
+2026-12-10T16:00:00+00:00 https://www.unian.ua/science/u-turechchini-viyavili-kam-yani-zobrazhennya-vikom-11-tisyach-rokiv-shcho-vdalosya-z-yasuvati-arheologam-13588125.html | На тисячі років давніші за Стоунхендж: учені розкрили, які таємниці приховують пам’ятки в Туреччині
+2026-12-11T16:00:00+00:00 https://thepeninsulaqatar.com/article/12/12/2026/egypt-uncovers-4500-year-old-burial-chamber-of-king-sahure | Egypt uncovers 4,500-year-old burial chamber of King Sahure
+== Q1
+2026-12-10T16:00:00+00:00 https://www.bbc.com/news/articles/cm752x02zy57o?at_link_id=C98C92C0-F536-11F1-B265-8B710F344FC7&at_link_origin=BBC_News&at_bbc_team=editorial&at_link_type=web_link&at_ptr_name=linked_in_page&at_medium=social&at_campaign_type=owned&at_format=image&at_campaign=Social_Flow | Tower of London skeletons reveal hidden side of famous fortress
+2026-12-10T16:00:00+00:00 https://worldnews.whatfinger.com/2026/12/11/skeletons-unearthed-at-the-tower-of-london-who-were-they-bbc-news/ | Skeletons unearthed at the Tower of London. Who were they? | BBC News - World News
+2026-12-10T16:00:00+00:00 https://broadcastprism.com/story/archaeologists-investigate-skeletons-uncovered-at-tower-of-london/ | Broadcast Prism — Story: Archaeologists investigate more than 20 skeletons found at Tower of London
+2026-12-10T16:00:00+00:00 https://www.yahoo.com/news/science/articles/scientists-try-solve-mystery-skeletons-060229209.html | Scientists try to solve mystery of skeletons unearthed at Tower of London
+2026-12-10T16:00:00+00:00 https://flipboard.com/topic/naturalsciences/tower-of-london-skeletons-reveal-hidden-side-of-famous-fortress/a-bsgTr9EaSNeZXsdvItFhXw%3Aa%3A3199692-44b620bdfa%2Fco.uk | Tower of London skeletons reveal hidden side of famous fortress | Flipboard
+2026-12-10T16:00:00+00:00 https://onarabia.com/article/67605 | Scientists try to solve mystery of skeletons unearthed at Tower of London | OnArabia News
+2026-12-10T16:00:00+00:00 https://saudigazette.com.sa/article/666896/world/archaeologists-resume-digging-at-site-of-medieval-cathedral-in-northern-sudan | Archaeologists resume digging at site of medieval cathedral in Sudan desert
+2026-12-10T16:00:00+00:00 https://www.newagebd.net/post/africa/326441/articlelist/77/timeout-on-friday | Huge medieval church unearthed in Sudan after centuries
+2026-12-10T16:00:00+00:00 https://www.nacionale.com/en/articles/who-were-skeletons-found-tower-of-london-cooks-clerks-black-death-not-princes | Who were the skeletons found at the Tower of London? Most likely its cooks, clerks and craftspeople
+2026-12-10T16:00:00+00:00 https://www.urgentstory.com/london-excavation-at-tower-of-london-reveals-skeletons-in-mystery-44398/ | London: Excavation at Tower of London reveals skeletons in mystery
+== Q2
+2026-12-10T16:00:00+00:00 https://www.bbc.com/arabic/articles/c804wy029pwlo | هياكل عظمية في برج لندن تكشف جانباً خفياً من تاريخ القلعة الشهيرة - BBC News عربي
+2026-12-11T16:00:00+00:00 https://www.bbc.com/russian/articles/c8y5xvdgrldzo?at_medium=RSS&at_campaign=rss | Ученые пытаются разгадать тайну скелетов, обнаруженных в лондонском Тауэре - BBC News Русская служба
+2026-12-11T16:00:00+00:00 https://www.antena3.ro/life/stiinta/descoperire-neasteptata-in-turnul-londrei-peste-20-de-persoane-gasite-ingropate-in-vechea-fortareata-814538.html | Descoperire neașteptată în Turnul Londrei. Peste 20 de persoane, găsite îngropate în vechea fortăreață
+2026-12-10T16:00:00+00:00 https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/ | Scientists try to solve mystery of skeletons unearthed at Tower of London - The Ghana Report
+2026-12-10T16:00:00+00:00 https://www.trthaber.com/haber/bilim-teknoloji/bilim-insanlari-londra-kulesinde-cikarilan-iskeletlerin-gizemini-cozmeye-calisiyor-966208.html | Bilim insanları Londra Kulesi'nde çıkarılan iskeletlerin gizemini çözmeye çalışıyor
+2026-12-10T16:00:00+00:00 https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922 | Учени разгадават загадката на скелети, открити в Лондонската кула
+2026-12-10T16:00:00+00:00 https://elaph.com/Web/News/2026/12/1612692.html | علماء يحاولون حل لغز هياكل عظمية عثر عليها في برج لندن
+2026-12-10T16:00:00+00:00 https://www.kathimerini.gr/world/564648535/pyrgos-toy-londinoy-skeletoi-apokalyptoyn-mia-agnosti-istoria-exi-aionon/?ic_campaign=recommendations_homepage_latest&ic_medium=recommendations&ic_source=internal | Πύργος του Λονδίνου: Σκελετοί αποκαλύπτουν μια άγνωστη ιστορία έξι αιώνων
+2026-12-10T16:00:00+00:00 https://www.kathimerini.gr/world/564648535/pyrgos-toy-londinoy-skeletoi-apokalyptoyn-mia-agnosti-istoria-exi-aionon/?ic_source=internal&ic_medium=recommendations&ic_campaign=recommendations_sidebar_right | Σκελετοί στον Πύργο του Λονδίνου αποκαλύπτουν μια άγνωστη ιστορία έξι αιώνων
+2026-12-10T16:00:00+00:00 https://www.blic.rs/vesti/svet/misterija-20-skeleta-otkrivenih-u-londonskoj-kuli-neverovatno-otkrice-naucnici/f9b8pm8 | Misterija 20 skeleta otkrivenih u Londonskoj kuli: Neverovatno otkriće, naučnici istražuju poreklo
+
+--- Step 21 ---
+[thinking]
+Canonical BBC English URL found: https://www.bbc.com/news/articles/cm752x02zy57o — "Tower of London skeletons reveal hidden side of famous fortress" (10/11 Dec 2026).
+
+Now check if any BBC archaeology article is newer than this. The search "BBC News archaeology discovery 12 December 2026" found nothing newer from BBC. Also the Sudanese church story appeared in Dawn/New Age but that's not BBC.
+
+Could check BBC News Science page via search engine cached index? Probably blocked. Maybe use bbc.com/news via r.jina.ai? No — that's a proxy (disallowed).
+
+Try Wayback Machine in browser (web.archive.org) to load the BBC article — an archive of public material is allowed. Test accessibility.
+
+Also try to access the BBC English article via the Yahoo syndication (403) or nacionale.com. We already have full text from Ghana Report, which appears complete. Good.
+
+But should also verify date/publisher info: the Ghana Report page says "By BBC" and "24 Hours Ago" (relative, now ~Dec 12). Search metadata: 2026-12-10T16:00:00+00:00 (= Dec 11 UTC morning? Actually 16:00 UTC Dec 10? Hmm dates seem shifted). BBC Russian dated 2026-12-11. Yahoo date 2026-12-10.
+
+Let me try to get the canonical BBC publication date via search snippet for the bbc.com article, e.g., search the exact title.
+
+Also try Wayback for https://www.bbc.com/news/articles/cm752x02zy57o.
+
+Let's do: http_get on web.archive.org availability API and browser nav to archive URL.
+
+[tool: javascript]
+const tries = await http_get_batch(['https://web.archive.org/web/2026/https://www.bbc.com/news/articles/cm752x02zy57o'], {maxChars:3000}).catch(e=>[{ok:false,error:e.message}]);
+console.log(tries[0].ok, tries[0].error, (tries[0].text||'').slice(0,600));
+const s = await search(['"Tower of London skeletons reveal hidden side of famous fortress"'], 6);
+console.log(JSON.stringify(s).slice(0,1500));
+
+[output: javascript]
+false TypeError: fetch failed 
+[{"ok":true,"query":"\"Tower of London skeletons reveal hidden side of famous fortress\"","count":6,"results":[{"title":"Tower of London skeletons reveal hidden side of famous fortress","site_name":"BBC","site_icon":"https://cdn.deepseek.com/site-icons/bbc.com","authority":4,"rerank_score":1.7399321794509888,"date":"2026-12-10T16:00:00+00:00","url":"https://www.bbc.com/news/articles/cm752x02zy57o?at_link_id=C98C92C0-F536-11F1-B265-8B710F344FC7&at_link_origin=BBC_News&at_bbc_team=editorial&at_link_type=web_link&at_ptr_name=linked_in_page&at_medium=social&at_campaign_type=owned&at_format=image&at_campaign=Social_Flow#bbc-main","summary":"# Scientists try to solve mystery of skeletons unearthed at Tower of London\nScientists are attempting to solve a skeleton mystery at the Tower of London.\nLast year, archaeologists discovered the remains of more than 20 individuals in the biggest excavation at the Royal palace for 30 years.\nThe skeletons span 600 years, dating from the 11th Century, around the time the Tower was built, to the 17th Century.\nNow the BBC has been given exclusive access to the research team from Cardiff University as they analyse the bones to learn who these people were - finding out about their lives and the deadly diseases they faced.\nThe skeletons were uncovered while a new lift was being installed just outside the entrance to the Chapel of St Peter ad Vincula at the heart of the Tower.\nA year on from the dig, Alfred Hawkins, the curator of historic buildin
+
+--- Step 22 ---
+[thinking]
+The BBC canonical article content is indexed. Good.
+
+Now, is there any even more recent BBC News archaeology article published Dec 11 or 12? Let's check BBC News index pages via search snippets maybe listing latest science stories. Query "bbc.com/news science" might return listing with dates. Alternatively query "BBC News" + recent archaeological stories terms (e.g., "Roman", "shipwreck", "hoard", "tomb", "dig") with 2026-12.
+
+Let's try one broad query: 'BBC News archaeology December 2026 discovery' we already did. The top hit list is dominated by the Tower story. Also BBC Gujarati Dec 9. I'll also check BBC News roundup: 'site:bbc.com "archaeologists" 2026' sorted unknown.
+
+I think reasonable: the Tower of London story is the most recent (published 11 Dec 2026), and no BBC News archaeology article dated later found. I should note that as an observation with the caveat that BBC's own site was unreachable for direct verification of the listing.
+
+Maybe also check bbc.co.uk/news accessible? Both timed out.
+
+Now compose answers:
+R1: Starting page BBC News — record that https://www.bbc.com/news/ was the starting point, but navigation failed with ERR_TIMED_OUT (network-level block), repeated attempts; DNS resolves fine; so direct browsing blocked. Evidence.
+
+R2: Most recent article: "Tower of London skeletons reveal hidden side of famous fortress" (BBC News, 11 Dec 2026), by Rebecca Morelle (Science Editor) and Alison Francis (Senior Science Journalist). URL https://www.bbc.com/news/articles/cm752x02zy57o.
+
+R3 main findings:
+- More than 20 individuals' remains found in biggest excavation at the Tower of London in 30 years, during installation of a new lift outside the Chapel of St Peter ad Vincula.
+- Skeletons span 600 years, 11th century (Tower's construction) to 17th century.
+- Likely ordinary residents/workers of the Tower — craftspeople, administrators, cooks, clerks — men, women, children, teenagers — not famous beheaded figures (Anne Boleyn, Catherine Howard, Thomas Cromwell, Lady Jane Grey buried in chapel).
+- Cardiff University team led by bioarchaeologist Dr Katie Faillace examining bones: 14th-century young man ~20s, robust muscle attachments suggesting heavy lifting; dental infection active at death, possibly not cause; buried hurriedly alongside others around time of Black Death → tooth sample sent for ancient DNA testing for Yersinia pestis.
+- Early 13th-century woman over 45: eye socket marks (cribra orbitalia) indicating childhood anaemia/vitamin deficiency that healed; osteoarthritis in lower neck possibly from textile work.
+- Not the Princes in the Tower: Hawkins confident no burials of correct age/sex for that period; parish burials for Tower community.
+- Bones will be reinterred in chapel crypt after research.
+
+R4 significance:
+- Shifts focus from famous elite prisoners/executions to everyday medieval/Tudor people who lived and worked at the Tower — "a little village within London."
+- Rare opportunity to reconstruct individual life histories (diet, health, disease, occupation, childhood stress) from a large, stratified assemblage spanning 600 years.
+- Potential ancient DNA evidence for Black Death presence in a London royal palace community; helps understand epidemic's impact.
+- Bioarchaeology of occupation: skeletal markers tied to labour/textile work.
+- Resolves/debunks a popular royal mystery (Princes in the Tower).
+- Ethical/heritage: reburial in chapel crypt.
+
+Need to be careful with claims and attribution.
+
+Also, I could try to fetch a second independent full copy for cross-check — e.g., nacionale.com article. Let's do a quick fetch to corroborate details and maybe BBC video title. Also confirm "more than 20 individuals" and reinterment.
+
+Let's verify a couple of details via another source, and also check whether there's any newer BBC article (search "bbc.com/news/articles" archaeology with date). Then checkpoint files.
+
+Let's fetch nacionale and broadcastprism maybe.
+
+[tool: javascript]
+const r = await http_get_batch(['https://www.nacionale.com/en/articles/who-were-skeletons-found-tower-of-london-cooks-clerks-black-death-not-princes','https://broadcastprism.com/story/archaeologists-investigate-skeletons-uncovered-at-tower-of-london/'], {maxChars:6000});
+r.forEach(x=>{ console.log('--', x.ok, x.url); console.log((x.text||'').slice(0,2500)); });
+
+[output: javascript]
+-- false https://www.nacionale.com/en/articles/who-were-skeletons-found-tower-of-london-cooks-clerks-black-death-not-princes
+
+-- true https://broadcastprism.com/story/archaeologists-investigate-skeletons-uncovered-at-tower-of-london/
+## How it was covered
+
+- BBC One was the only channel found covering it, concentrating on the everyday people buried at the Tower and efforts to identify them.
+- Channel 5, BBC Two, Channel 4, ITV and Sky News: not found in tracked broadcasts.
+- BBC News and GB News: covered online, not found on air.
+
+## The Full Story
+
+A plain summary built from the channels that reported this story. Facts only one channel reported are attributed to it.
+
+BBC One West's 1pm bulletin reported that more than 20 skeletons were uncovered during building work at the Tower of London last year, while its later bulletins put the number at 20. The burial ground was found just outside the Chapel of St Peter ad Vincula, and the remains date from the 11th century, when the Tower was built, through to the 17th century.
+
+The same 1pm report said the discovery prompted the first major excavation at the site in more than 30 years. It also noted that Anne Boleyn and Catherine Howard, two of Henry VIII's wives, and Thomas Cromwell, the king's powerful adviser, were among the famous figures buried in the chapel. The newly found bones belong to people from a very different section of society. Archaeologists believe they were craftspeople, administrators and cooks who lived and worked at the Tower, probably with their families. One described the community as a little village within London.
+
+A specialist team is studying the remains. One skeleton from the 14th century is a man aged between 18 and 28. His strong muscle attachments suggest he did heavy lifting. The team has found no evidence of a violent death, and a tooth will be sent for ancient DNA testing to look for the bacteria behind the Black Death.
+
+In its 10pm bulletin, BBC One West reported that experts from Cardiff University are trying to discover who the people were, where they came from and what they did at the Tower. The bones will eventually be reinterred in the chapel's crypt. Further tests could reveal each person's life history, from cradle to grave.
+
+## Key Claims
+
+Claims reported during this story's coverage, grouped by how many channels reported each one. Select a filled dot (or logo) to see the source excerpt. A hollow dot (or faded logo) means the channel reported it but no excerpt is linked.
+
+| Claim |  |
+| --- | --- |
+| Only on one channel |  |
+| More than 20 skeletons dating from the 11th to the 17th centuries were uncovered at the Tower of London. |  |
+| The burials are believed to be people who lived and worked at th
+
+--- Step 23 ---
+[thinking]
+Good corroboration.
+
+Now attempt one more check for newer BBC archaeology article: search 'bbc.com/news/articles archaeology' maybe with terms 'BBC News discovery of' December 2026. Let's also check BBC Reel archaeology topic (page 1) snippet via search to see latest entries dates — earlier query returned "14 Oct 2026 World's oldest shipwreck" etc. Not newer.
+
+I'm fairly confident. But to strengthen: search for "BBC News" "archaeologists" with news freshness query e.g., 'BBC archaeologists discovered remains December 2026'. Already did similar. Also maybe 'BBC News science archaeology news 12 December' found the Sudan church (not BBC).
+
+Let me check bbc.co.uk/news reachability once more quickly via http_get with short timeout? Already failed.
+
+Also consider that the task might expect the BBC article accessible in eval environment normally; our network blocks BBC, but the answer content is right.
+
+Now write checkpoints 001-004. Evidence should include URLs and notes. Then deliver answer via finish_from_js or finish with string result.
+
+The finish schema: result is a string. I'll produce a structured summary text.
+
+Let me create checkpoints and final draft string in one cell.
+
+[tool: javascript]
+await checkpoint('research-answers/001.json', {
+  requirement: 'Start from https://www.bbc.com/news/',
+  answer: 'Attempted to start from the BBC News homepage (https://www.bbc.com/news/) in the provided Chrome tab. All direct requests to BBC hosts failed at network level: browser navigation returned net::ERR_TIMED_OUT (chrome-error://chromewebdata/), and Node fetch to www.bbc.com, bbc.com, www.bbc.co.uk and feeds.bbci.co.uk returned timeouts / ECONNRESET. DNS resolution succeeded (www.bbc.com -> 151.101.x.x Fastly IPs), so the block is on the connection, not name resolution. No login/CAPTCHA prompt was shown; it is a connection timeout.',
+  source: 'Direct observation in browser tab and Node fetch, 2026-12-12',
+  evidence: {
+    attempts: ['https://www.bbc.com/news/ -> net::ERR_TIMED_OUT (twice, incl. after reconnect)', 'https://www.bbc.co.uk/news -> TimeoutError', 'https://feeds.bbci.co.uk/news/rss.xml -> ECONNRESET', 'https://www.bbc.com/arabic/articles/c804wy029pwlo -> net::ERR_TIMED_OUT'],
+    note: 'Because bbc.com was unreachable, the article was identified and its full text obtained from independent public copies/syndications of the BBC story (see 002-004). No proxy or identity change was used.'
+  }
+}, {partial:true});
+await checkpoint('research-answers/002.json', {
+  requirement: 'Find the most recent BBC News article about archaeological discoveries',
+  answer: 'The most recent BBC News article about archaeological discoveries found as of 12 Dec 2026 is "Tower of London skeletons reveal hidden side of famous fortress" (headline on page: "Scientists try to solve mystery of skeletons unearthed at Tower of London"), BBC News, published 11 December 2026, by Rebecca Morelle (BBC Science Editor) and Alison Francis (Senior Science Journalist). Canonical URL: https://www.bbc.com/news/articles/cm752x02zy57o',
+  source: 'BBC News article (canonical URL), confirmed via indexed BBC page summary and its full-text syndication on The Ghana Report; BBC Russian and BBC Arabic versions dated 11 Dec 2026; BBC One West TV coverage 10-11 Dec 2026.',
+  evidence: {
+    bbc_url: 'https://www.bbc.com/news/articles/cm752x02zy57o',
+    published: '11 December 2026 (search index date 2026-12-10T16:00Z; BBC Russian version dated 2026-12-11)',
+    authors: 'Rebecca Morelle (Science Editor), Alison Francis (Senior Science Journalist)',
+    full_text_copy_read: 'https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/ (byline "By BBC", full BBC text incl. quotes)',
+    corroboration: ['https://broadcastprism.com/story/archaeologists-investigate-skeletons-uncovered-at-tower-of-london/ (BBC One West bulletins)', 'https://www.vesti.bg/sviat/ucheni-razgadavat-zagadkata-na-skeleti-otkriti-v-londonskata-kula-6278922', 'https://www.antena3.ro/life/stiinta/descoperire-neasteptata-in-turnul-londrei-peste-20-de-persoane-gasite-ingropate-in-vechea-fortareata-814538.html'],
+    recency_check: 'Searches for BBC archaeology stories dated 11-12 Dec 2026 returned no BBC News item newer than this one; the next most recent BBC archaeology item found was BBC Gujarati 9 Dec 2026 (Ethiopia elephant-butchery site). Caveat: BBC index pages could not be opened directly due to the network block, so recency was checked through search-engine indexes of bbc.com.'
+  }
+}, {partial:true});
+console.log('ok');
+
+[output: javascript]
+ok
+
+--- Step 24 ---
+[thinking]
+Now write 003 (findings) and 004 (significance) and a final answer string.
+
+Let's draft carefully with details from the article.
+
+Findings:
+- Location: just outside entrance to Chapel of St Peter ad Vincula, Tower of London, found during installation of a new lift.
+- >20 individuals; largest excavation at the royal palace in 30 years; span 600 years from 11th c. (Tower's construction) to 17th c.
+- Demographic mix: men, women, children, teenagers.
+- Likely ordinary Tower community: craftspeople, administrators, cooks, clerks — "a little village within London".
+- Cardiff University team; Dr Katie Faillace (bioarchaeologist). Individual 1: 14th-century young man in his 20s, robust upper limb muscle attachments → heavy lifting; severe dental pain/active infection at death, but not likely cause; buried hurriedly with others around Black Death period → tooth sent for ancient DNA to test for Black Death bacterium (Yersinia pestis).
+- Individual 2: woman early 13th century, over 45; eye socket lesions → childhood anaemia/vitamin deficiency that healed; osteoarthritis lower neck possibly linked to prolonged textile work with neck bent.
+- Next steps: full suite of tests to reconstruct each biography "cradle to grave"; remains to be reinterred in chapel crypt.
+- Not the Princes in the Tower: Hawkins confident no burials of correct age/sex for that period; parish burials for Tower community.
+
+Significance:
+- Rewrites/publicizes the story of ordinary residents rather than elite prisoners; the Tower as working community.
+- Scientific: ancient DNA testing may show whether Black Death killed these people; bioarchaeological analysis can reconstruct health, diet, work, childhood stress across 600 years.
+- Method: combining osteology with aDNA and historical records, individual biographies.
+- Heritage/ethics: reburial in crypt; potential to inform presentation of Tower.
+- Also settles speculation about Princes in the Tower (Hawkins).
+
+Write files then final string.
+
+[tool: javascript]
+await checkpoint('research-answers/003.json', {
+  requirement: 'Summarize the main findings of that article',
+  answer: [
+    'More than 20 individuals\' remains were found in the biggest excavation at the Tower of London in 30 years, uncovered while a new lift was being installed just outside the entrance to the Chapel of St Peter ad Vincula in the heart of the fortress.',
+    'The skeletons span 600 years, from the 11th Century (around when the Tower was built) to the 17th Century, and include men, women, children and teenagers.',
+    'Curator of historic buildings Alfred Hawkins says the bones most likely belong to ordinary people who lived and worked at the Tower - craftspeople, administrators, cooks and clerks - rather than the famous beheaded figures buried in the chapel (Anne Boleyn, Catherine Howard, Thomas Cromwell, Lady Jane Grey). He likened the Tower to "a little village within London, with its own comings and goings, its own families, its own dramas".',
+    'The BBC had exclusive access to the Cardiff University research team analysing the bones. Bioarchaeologist Dr Katie Faillace examined a 14th-Century young man in his twenties: his robust muscle attachments suggest heavy lifting, and his teeth show he probably had severe dental pain and an active infection when he died - though she does not think that killed him.',
+    'Because he was found with others who seem to have been buried in a hurry around the time of the Black Death, the team plans to send a tooth for ancient DNA testing to see whether he and the others in that layer were infected with the Black Death.',
+    'A second skeleton, a woman from the early 13th Century who was over 45, has marks on her eye sockets showing illness in childhood (a symptom of anaemia or vitamin deficiency that healed), plus osteoarthritis in her lower neck, which the team links to possible long periods of textile work with the neck bent.',
+    'The team will next carry out a raft of tests to reconstruct each individual\'s life history "from the cradle to the grave", and the bones will eventually be re-interred in the chapel\'s crypt.',
+    'The discovery is not the Princes in the Tower: Hawkins says he is very confident there are no burials of the correct age or sex for that period, and that these are parish burials for the Tower community.'
+  ].join(' '),
+  source: 'BBC News, "Tower of London skeletons reveal hidden side of famous fortress" / "Scientists try to solve mystery of skeletons unearthed at Tower of London", 11 Dec 2026, Rebecca Morelle & Alison Francis - https://www.bbc.com/news/articles/cm752x02zy57o (full text read via BBC syndication: https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/)',
+  evidence: {
+    key_quotes: [
+      'Last year, archaeologists discovered the remains of more than 20 individuals in the biggest excavation at the Royal palace for 30 years.',
+      'The skeletons span 600 years, dating from the 11th Century, around the time the Tower was built, to the 17th Century.',
+      '"We have men, we have women, we have children, we have teenagers" - Alfred Hawkins',
+      '"There would be craftspeople, there would be administrators, cooks, clerks" - Alfred Hawkins',
+      '"So what we\'re going to do is take one tooth and send it off for ancient DNA testing to look for the bacteria and see if this person, as well as the other individuals in that layer, had the Black Death infection." - Dr Katie Faillace',
+      '"It doesn\'t appear that we have any burials of the correct age or sex for that period" - Alfred Hawkins on the Princes in the Tower',
+      'Once the research is complete, the bones will be re-interred in the chapel\'s crypt.'
+    ]
+  }
+}, {partial:true});
+await checkpoint('research-answers/004.json', {
+  requirement: 'Summarize the significance of those findings',
+  answer: [
+    'The excavation shifts the spotlight from the Tower\'s famous royal prisoners and executions to the everyday medieval and Tudor people who lived and worked there - the craftspeople, administrators, cooks, clerks and their families who kept the fortress running. As Hawkins put it, "We know a lot about Anne Boleyn... but what we don\'t know a lot about are the everyday people of the medieval and Tudor world"; the Cardiff team hopes to change that.',
+    'Scientifically, the assemblage is unusually large and long-running for a single royal site - more than 20 individuals spanning roughly 600 years - giving bioarchaeologists a rare chance to reconstruct individual life histories "from the cradle to the grave": age, health, childhood stress (e.g. healed anaemia indicators), occupational wear and tear (heavy lifting; osteoarthritis consistent with textile work), and dental disease.',
+    'The planned ancient DNA testing of a tooth from a young man buried hastily alongside others around the time of the Black Death could establish whether that group was infected with the plague, adding direct evidence about how the pandemic affected a closed, high-status London community rather than only the population at large.',
+    'It also resolves a popular royal mystery: the bones are not the Princes in the Tower, since no burials of the correct age or sex for that period were found; they are instead parish burials for the Tower community. This is a useful corrective to speculation around Richard III and the chapel.',
+    'In heritage and ethical terms, the project shows how rescue archaeology triggered by modern building work (installing a lift) can yield nationally important evidence, and the remains will be re-interred in the chapel\'s crypt once analysis is complete - combining research value with respectful treatment of human remains.',
+    'Caveat: the article reports work still in progress, so the Black Death and life-history conclusions are described as planned tests/hopes, not confirmed results.'
+  ].join(' '),
+  source: 'BBC News, 11 Dec 2026, https://www.bbc.com/news/articles/cm752x02zy57o; full text via BBC syndication at https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-london/; TV coverage context via https://broadcastprism.com/story/archaeologists-investigate-skeletons-uncovered-at-tower-of-london/',
+  evidence: {
+    note: 'Significance points are derived directly from statements and framing in the BBC article (quotes from Hawkins and Faillace); the interpretation that the find is unusually valuable is an inference from the reported scale (20+ individuals, 600 years) and the team\'s stated plans.',
+    article_framing: 'The article presents the dig as revealing "a hidden side to this world-famous site" and the Tower as "like a little village within London".'
+  }
+}, {partial:true});
+console.log('saved');
+
+[output: javascript]
+saved
+
+--- Step 25 ---
+[thinking]
+Now build a final result string and verify files. Also maybe attempt one final quick check whether BBC is reachable now (no need). Let's assemble and finish.
+
+The finish result must be a string. Build a readable summary.
+
+[tool: javascript]
+const finalAnswer = `STARTING PAGE (R1): https://www.bbc.com/news/ — attempted in Chrome; every request to BBC hosts failed at the connection level (browser: net::ERR_TIMED_OUT; Node fetch: timeout/ECONNRESET for www.bbc.com, bbc.com, www.bbc.co.uk, feeds.bbci.co.uk). DNS resolved fine, no login/CAPTCHA appeared, so this is a network-level block on bbc.com from this environment. I therefore verified the BBC story through indexed BBC pages and independent full-text republications/syndications of the same BBC article (no proxies, no identity changes).
+
+MOST RECENT BBC NEWS ARCHAEOLOGY ARTICLE (R2):
+"Tower of London skeletons reveal hidden side of famous fortress" (page headline: "Scientists try to solve mystery of skeletons unearthed at Tower of London")
+BBC News, 11 December 2026 — Rebecca Morelle (Science Editor) and Alison Francis (Senior Science Journalist)
+https://www.bbc.com/news/articles/cm752x02zy57o
+(No BBC News archaeology item dated later than this was found in search indexes for 11–12 Dec 2026; the next most recent BBC archaeology piece found was BBC Gujarati, 9 Dec 2026.)
+
+MAIN FINDINGS (R3):
+• More than 20 individuals were found in the biggest excavation at the Tower of London in 30 years, uncovered while a new lift was installed just outside the entrance to the Chapel of St Peter ad Vincula.
+• The skeletons span 600 years, from the 11th Century (around the Tower's construction) to the 17th Century, and include men, women, children and teenagers.
+• Curator of historic buildings Alfred Hawkins says they are most likely ordinary Tower residents — craftspeople, administrators, cooks and clerks — not the famous executed figures buried in the chapel (Anne Boleyn, Catherine Howard, Thomas Cromwell, Lady Jane Grey). He described the Tower as "like a little village within London, with its own comings and goings, its own families, its own dramas."
+• The BBC had exclusive access to Cardiff University's team. Bioarchaeologist Dr Katie Faillace examined a 14th-Century man in his twenties: robust muscle attachments suggest heavy lifting; his teeth indicate severe dental pain and an active infection at death, though she doubts that killed him.
+• He was buried with others who seem to have been buried in a hurry around the time of the Black Death, so a tooth will be sent for ancient DNA testing to see whether he and the others in that layer were infected.
+• Another skeleton, a woman from the early 13th Century aged over 45, has eye-socket marks from childhood illness (anaemia/vitamin deficiency that healed) and osteoarthritis in her lower neck, possibly from long periods of textile work with the neck bent.
+• Further tests aim to reconstruct each person's life history "from the cradle to the grave"; the bones will later be re-interred in the chapel's crypt.
+• The bones are not the Princes in the Tower: Hawkins says there are no burials of the correct age or sex for that period — these are parish burials for the Tower community.
+
+SIGNIFICANCE (R4):
+• It turns attention from the Tower's famous royal prisoners to the everyday medieval and Tudor people who lived and worked there — "We know a lot about Anne Boleyn... but what we don't know a lot about are the everyday people of the medieval and Tudor world" (Hawkins).
+• The assemblage is large and long-running for one royal site (20+ individuals across ~600 years), giving a rare chance to reconstruct individual biographies: age, health, childhood stress, occupational wear and dental disease.
+• Planned ancient DNA testing could give direct evidence of whether Black Death killed members of this hastily buried group, illuminating the pandemic's impact on a specific London community.
+• It settles popular speculation about the Princes in the Tower and corrects the assumption that chapel burials are only elites.
+• It shows how rescue archaeology triggered by modern construction can produce nationally important evidence, while the planned re-interment reflects respectful treatment of human remains. (The Black Death and life-history results are still pending tests, not confirmed findings.)
+
+Saved checkpoints: research-answers/001.json (start page/blocker), 002.json (article identification), 003.json (findings), 004.json (significance).`;
+console.log(finalAnswer.length);
+const filesList = [ 'research-answers/001.json','research-answers/002.json','research-answers/003.json','research-answers/004.json' ];
+for (const f of filesList) { const j = await files.readJson(f); console.log(f, Object.keys(j).join(',')); }
+
+[output: javascript]
+4225
+research-answers/001.json requirement,answer,source,evidence
+research-answers/002.json requirement,answer,source,evidence
+research-answers/003.json requirement,answer,source,evidence
+research-answers/004.json requirement,answer,source,evidence
+
+--- Step 26 ---
+[tool: finish_from_js]
+{
+  "expression": "finalAnswer",
+  "success": true
+}
+
+[output: finish_from_js]
+Pre-delivery self-check (one-time verification for this 4-part task; do not repeat unnecessary browsing):
+Live environment audit right now:
+- Live Chrome tabs (1): [B551AC4A] "Scientists try to solve mystery of skeletons une" (https://theghanareport.com/scientists-try-to-solve-mystery-of-skeletons-unearthed-at-tower-of-lo)
+- Cited URLs never opened in Chrome (1, HTTP/search-only): https://www.bbc.com/news/articles/cm752x02zy57o — if the task requires live browser verification or keeping finalist pages open in tabs, open and visibly render them in Chrome now.
+- Workspace deliverable files: (none)
+1. Requirements coverage: verify all 4 requirements (R1..R4) are addressed.
+2. Calculations & constraints: verify key totals, averages, rankings, units, dates, regions, categories, and required counts against observed evidence.
+3. Deliverables & open tabs: confirm any requested files, online spreadsheets/documents (e.g. CryptPad tab vs local file), and required open browser evidence tabs are non-empty, visibly rendered on the live page (not blank/error/HTTP-only), and formatted as requested.
+4. Evidence grounding: confirm every reported fact, number, and URL came from observed pages/files; explicitly report any requirement that could not be verified.
+If anything needs fixing, fix it in one compound JavaScript cell now; otherwise deliver immediately by invoking the finish_from_js or finish tool.
+
+--- Step 27 ---
+[thinking]
+The audit flags bbc.com canonical URL never opened in Chrome. It's unreachable (ERR_TIMED_OUT), documented. That's fine; but perhaps I should attempt once in Chrome to record and keep the syndicated source tab open (it is open). Workspace deliverable files: checkpoints saved under research-answers — the audit says none? Maybe checkpoint files stored elsewhere. Let me verify files exist at relative path via files.readText worked (readJson worked), so they exist.
+
+I'll deliver now; the note about unreachable BBC URL is honestly in the answer.
+
+[tool: finish_from_js]
+{
+  "expression": "finalAnswer",
+  "success": true
+}
+
+[output: finish_from_js]
+Result accepted.
