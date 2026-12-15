@@ -23,15 +23,15 @@ Because live-web benchmarks execute directly against real production websites, a
 
 | Benchmark | Tasks | All Executed (`X/Y`) | Evaluable (`X/Z`) | Median Cost / Task\* | Median Turns | Median Wall Time | Summary & Traces |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Online-Mind2Web** | 300 | **98.33%** (295/300) | **99.66%** (295/296) | $0.0152 | 35.0 | 4m 55s | [`run_summary.json`](online-mind2web/run_summary.json) · [`results/`](online-mind2web/results) |
+| **Online-Mind2Web** | 300 | **98.67%** (296/300) | **99.66%** (296/297) | $0.0153 | 35.0 | 4m 55s | [`run_summary.json`](online-mind2web/run_summary.json) · [`results/`](online-mind2web/results) |
 | **WebVoyager** | 512 | **96.68%** (495/512) | **99.20%** (495/499) | $0.0082 | 20.0 | 2m 10s | [`run_summary.json`](webvoyager/run_summary.json) · [`results/`](webvoyager/results) |
-| **BU Bench v1** | 100 | **89.00%** (89/100) | **97.80%** (89/91) | $0.0170 | 27.5 | 4m 00s | [`run_summary.json`](bu-bench-v1/run_summary.json) · [`results/`](bu-bench-v1/results) |
-| **BU Bench v2.1** | 200 | **75.15%** (15,030/20,000)\*\* | **84.67%** (15,030/17,752) | $0.0568 | 71.5 | 12m 32s | [`run_summary.json`](bu-bench-v2.1/run_summary.json) · [`results/`](bu-bench-v2.1/results) |
+| **BU Bench v1** | 100 | **89.00%** (89/100) | **97.80%** (89/91) | $0.0158 | 26.0 | 4m 10s | [`run_summary.json`](bu-bench-v1/run_summary.json) · [`results/`](bu-bench-v1/results) |
+| **BU Bench v2.1** | 200 | **75.29%** (15,058/20,000)\*\* | **84.44%** (15,058/17,832) | $0.0580 | 75.0 | 13m 18s | [`run_summary.json`](bu-bench-v2.1/run_summary.json) · [`results/`](bu-bench-v2.1/results) |
 | **OSWorld-Verified-75** | 75 | **79.99%** (59.99/75) | **84.50%** (59.99/71) | $0.0102 | 22.0 | 2m 15s | [`run_summary.json`](osworld-75/run_summary.json) · [`results/`](osworld-75/results) |
-| **Odysseys V1** | 200 (1,225 rubrics) | **87.92%** (1,077/1,225) | **93.90%** (1,077/1,147) | $0.0603 | 88.0 | 19m 33s | [`run_summary.json`](odysseys-v1/run_summary.json) · [`results/`](odysseys-v1/results) |
+| **Odysseys V1** | 200 (1,225 rubrics) | **87.59%** (1,073/1,225) | **93.55%** (1,073/1,147) | $0.0601 | 88.0 | 18m 37s | [`run_summary.json`](odysseys-v1/run_summary.json) · [`results/`](odysseys-v1/results) |
 
-<sub>\* Total cost across all **1,387 tasks** is **$43.56** (`$0.0314` mean / `$0.0159` median per task, **-18.8%** vs v1.5's `$53.67`), computed from raw per-task token counts using DeepSeek V4.1 Flash official off-peak pricing ($0.003 / 1M cached input, $0.15 / 1M cache-miss input, $0.60 / 1M output). Overall prompt cache hit rate is **94.66%**. Full token counts (`input_tokens`, `cached_tokens`, `output_tokens`) are recorded in every task's `result.json`.</sub><br>
-<sub>\*\* On BU Bench v2.1, 199 of 200 tasks were judged (judged mean **75.53%**, **60 tasks** at 100/100); only 1 task (`bu2-076`) triggered an upstream judge `content_filter` refusal and was strictly NOT re-graded with an unofficial fallback model.</sub>
+<sub>\* Total cost across all **1,387 tasks** is **$43.60** (`$0.0314` mean / `$0.0158` median per task, **-18.8%** vs v1.5's `$53.67`), computed from raw per-task token counts using DeepSeek V4.1 Flash official off-peak pricing ($0.003 / 1M cached input, $0.15 / 1M cache-miss input, $0.60 / 1M output). Overall prompt cache hit rate is **94.70%**. Full token counts (`input_tokens`, `cached_tokens`, `output_tokens`) are recorded in every task's `result.json`.</sub><br>
+<sub>\*\* On BU Bench v2.1, 199 of 200 tasks were judged (judged mean **75.67%**, **60 tasks** at 100/100); only 1 task (`bu2-076`) triggered an upstream judge `content_filter` refusal and was strictly NOT re-graded with an unofficial fallback model.</sub>
 
 ---
 
@@ -55,9 +55,9 @@ python3 scripts/verify_scores.py
   <img src="online-mind2web/chart.png" alt="Online-Mind2Web Benchmark Comparison" width="92%">
 </p>
 
-- **All Executed (`X/Y`)**: **295 / 300 (98.33%)** (`+4.33 pp` vs v1.5)
-- **Evaluable (`X/Z`, Excl. 4 Verified External Blockers)**: **295 / 296 (99.66%)** — only **1** non-external failure across all 300 tasks.
-- **Efficiency**: Median **35.0 turns** (`-15.7%` vs v1.5) · Median **$0.0152 / task** (`$0.0216` mean, `-16.6%` vs v1.5).
+- **All Executed (`X/Y`)**: **296 / 300 (98.67%)** (`+4.67 pp` vs v1.5)
+- **Evaluable (`X/Z`, Excl. 3 Verified External Blockers)**: **296 / 297 (99.66%)** — only **1** non-external failure across all 300 tasks.
+- **Efficiency**: Median **35.0 turns** (`-15.7%` vs v1.5) · Median **$0.0153 / task** (`$0.0216` mean, `-16.6%` vs v1.5).
 - **Artifacts**: [`online-mind2web/run_summary.json`](online-mind2web/run_summary.json) · [`online-mind2web/results/`](online-mind2web/results)
 
 ---
@@ -83,7 +83,7 @@ python3 scripts/verify_scores.py
 
 - **All Executed (`X/Y`)**: **89 / 100 (89.00%)** (`+4.00 pp` vs v1.5)
 - **Evaluable (`X/Z`, Excl. 9 Verified External Blockers)**: **89 / 91 (97.80%)** (`+5.41 pp` vs v1.5 — only **2** pure agent errors across 100 tasks).
-- **Speed & Cost**: Median **4m 00s** (`-36.0%` faster than v1.5's 6m 15s) · Median **27.5 turns** (`-14.1%`) · Median **$0.0170 / task**.
+- **Speed & Cost**: Median **4m 10s** (`-33.3%` faster than v1.5's 6m 15s) · Median **26.0 turns** (`-18.8%`) · Median **$0.0158 / task**.
 - **Artifacts**: [`bu-bench-v1/run_summary.json`](bu-bench-v1/run_summary.json) · [`bu-bench-v1/results/`](bu-bench-v1/results)
 
 ---
@@ -94,10 +94,10 @@ python3 scripts/verify_scores.py
   <img src="bu-bench-v2.1/chart.png" alt="BU Bench v2.1 Benchmark Comparison" width="92%">
 </p>
 
-- **All Executed (`X/Y`, 200 Tasks)**: **75.15%** (`15,030 / 20,000` weighted rubric points, **`+6.20 pp` / `+1,239` rubric points vs v1.5**).
-- **Judged Mean (199 Judged Tasks)**: **75.53%** — **60 tasks achieved 100/100** (surpassing `BrowserCode + Claude Opus 5.5` at `75.00%` even before external-factor adjustment).
-- **Evaluable (`X/Z`, Excl. 100 Unjudgeable + 2,148 Verified External/Non-Assessable Weight)**: **84.67%** (`15,030 / 17,752`), ranking **#1** above `BrowserCode + GPT-6.1 Sol` (`81.30%`) at **1/34th the cost** (`$0.0568` median vs `$1.92`).
-- **Subset Breakdown**: `Core55` **75.11%** all / **82.50%** evaluable (`+12.22 pp` all vs v1.5); `Ext145` **75.17%** all / **85.52%** evaluable.
+- **All Executed (`X/Y`, 200 Tasks)**: **75.29%** (`15,058 / 20,000` weighted rubric points, **`+6.34 pp` / `+1,267` rubric points vs v1.5**).
+- **Judged Mean (199 Judged Tasks)**: **75.67%** — **60 tasks achieved 100/100** (surpassing `BrowserCode + Claude Opus 5.5` at `75.00%` even before external-factor adjustment).
+- **Evaluable (`X/Z`, Strict Pure External Caliber — Excl. 100 Unjudgeable + 2,068 Audited External-Blocked Weight, Zero Non-External `absent_scope` Deduction)**: **84.44%** (`15,058 / 17,832`), ranking **#1** above `BrowserCode + GPT-6.1 Sol` (`81.30%`) at **1/33rd the cost** (`$0.0580` median vs `$1.92`).
+- **Subset Breakdown**: `Core55` **75.25%** all / **82.20%** evaluable (`+12.36 pp` all vs v1.5); `Ext145` **75.30%** all / **85.32%** evaluable.
 - **Artifacts**: [`bu-bench-v2.1/run_summary.json`](bu-bench-v2.1/run_summary.json) · [`bu-bench-v2.1/results/`](bu-bench-v2.1/results)
 
 ---
@@ -122,13 +122,13 @@ python3 scripts/verify_scores.py
   <img src="odysseys-v1/chart.png" alt="Odysseys V1 Benchmark Comparison" width="92%">
 </p>
 
-- **All Executed (`X/Y`)**: **87.92%** (`1,077 / 1,225` rubrics passed, **`+4.82 pp` / `+59` rubrics vs v1.5**; **0** refused rubrics; **98 / 200 tasks** passed 100% of rubrics; **198 / 200 [99.0%]** tasks scored ≥ 0.5).
-- **Evaluable (`X/Z`, Excl. 78 Verified Single-Cause External Rubrics)**: **93.90%** (`1,077 / 1,147`, **`+3.17 pp` vs v1.5**).
+- **All Executed (`X/Y`)**: **87.59%** (`1,073 / 1,225` rubrics passed, **`+4.49 pp` / `+55` rubrics vs v1.5**; **1** upstream gateway content-filter refused rubric; **100 / 200 [50.0%] tasks** passed 100% of rubrics; **194 / 200 [97.0%]** tasks scored ≥ 0.5).
+- **Evaluable (`X/Z`, Excl. 77 Verified Single-Cause External Rubrics + 1 Gateway Refused Rubric)**: **93.55%** (`1,073 / 1,147`, **`+2.82 pp` vs v1.5**).
 - **Difficulty Breakdown**:
-  - `easy` (60 tasks / 306 rubrics): **86.60%** all / **98.15%** evaluable
-  - `medium` (80 tasks / 523 rubrics): **84.13%** all / **90.53%** evaluable
-  - `hard` (60 tasks / 396 rubrics): **93.94%** all / **95.14%** evaluable
-- **Efficiency**: Median **88.0 turns** (`-28.2%` vs v1.5's 122.5 turns) · Median **19m 33s** (`-14.3%`) · Median **$0.0603 / task** (`-20.8%` vs v1.5).
+  - `easy` (60 tasks / 306 rubrics): **83.66%** all / **97.34%** evaluable
+  - `medium` (80 tasks / 523 rubrics): **84.51%** all / **90.20%** evaluable
+  - `hard` (60 tasks / 396 rubrics): **94.70%** all / **95.18%** evaluable
+- **Efficiency**: Median **88.0 turns** (`-28.2%` vs v1.5's 122.5 turns) · Median **18m 37s** (`-18.3%`) · Median **$0.0601 / task** (`-21.0%` vs v1.5).
 - **Artifacts**: [`odysseys-v1/run_summary.json`](odysseys-v1/run_summary.json) · [`odysseys-v1/results/`](odysseys-v1/results)
 
 ---
@@ -169,9 +169,9 @@ BrowserAgent-benchmarks/
 | **Frozen Commit** | `e26c48d20c721f713e4c8db52199ee487c866c54` (branch `converted-to-js`) |
 | **Kernel Architecture** | Native TypeScript Kernel (`@browser_use/pi@1f91927b` fork, Style A Browser JS API + V8 AST Top-Level Rebinding + `await py()` Co-Processor) |
 | **Backbone Model** | `deepseek-v4.1-flash` (`reasoning_effort=high`, `mode=default`) |
-| **Evaluation Date** | December 14, 2026 |
+| **Evaluation Date** | December 15, 2026 |
 | **Judge Protocol** | Official benchmark rubrics & evaluators; zero unofficial fallback judges on content-filter refusals |
-| **Screenshots** | 1,059 final viewport/desktop thumbnails (`final.jpg`, max 1280px JPEG); disk-constrained rerun tasks omit raw screenshots (`has_final_screenshot: false`) rather than substituting images from prior runs |
+| **Screenshots** | 1,118 final viewport/desktop thumbnails (`final.jpg`, max 1280px JPEG); disk-constrained rerun tasks omit raw screenshots (`has_final_screenshot: false`) rather than substituting images from prior runs |
 | **Sanitization** | Automated pre-publish scrubbing removes all API keys, tokens, credentials, internal IPs, internal hostnames, and local host filesystem paths (verified 0 hits across 2,780+ text/JSON files) while preserving 100% of task prompts, agent reasoning, tool code, outputs, and judge verdicts |
 
 ---
